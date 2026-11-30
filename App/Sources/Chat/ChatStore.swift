@@ -363,10 +363,10 @@ final class ChatStore {
             let wasBusy = conversation.loaded && conversation.live.busy
             conversation.apply(frame)
             updateBackgroundTime()
-            activities.update(conversation, approval: approvals.first { $0.conversationId == conversation.id })
+            let finished = activities.update(conversation, approval: approvals.first { $0.conversationId == conversation.id })
             background.progress(busy: busyConversations.count, status: activities.statusText(conversation.id))
             if wasBusy, !conversation.live.busy {
-                runEnded(conversation)
+                runEnded(conversation, activity: finished)
                 spotlight.sync(self, refresh: [conversation.id])
             }
         case "conversations":
@@ -1399,7 +1399,7 @@ final class ChatStore {
     }
 
     /// A watched run ended. While the app is away, its answer becomes a notification.
-    private func runEnded(_ conversation: ConversationState) {
+    private func runEnded(_ conversation: ConversationState, activity: RunActivities.FinishedActivity?) {
         // An abort before the model responds must not badge the previous turn's answer.
         if let answerIndex = conversation.items.lastIndex(where: { $0.kind == .assistant }),
            answerIndex > (conversation.items.lastIndex(where: { $0.kind == .user }) ?? -1),
@@ -1422,7 +1422,10 @@ final class ChatStore {
         let intelligence = intelligence
         Task {
             let body = summarize ? await intelligence.summary(of: text) ?? text : text
-            await notifications.postAnswer(conversationId: conversation.id, entryId: answer.id, title: title, text: body)
+            // The notification carries the answer from here; the run's Live Activity would show it a second time.
+            if await notifications.postAnswer(conversationId: conversation.id, entryId: answer.id, title: title, text: body) {
+                activity?.dismiss()
+            }
         }
     }
 
