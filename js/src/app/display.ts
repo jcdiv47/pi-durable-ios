@@ -104,6 +104,10 @@ const cardTools = new Set([
 	"location_current",
 	"weather_current",
 	"weather_forecast",
+	"music_search",
+	"music_play",
+	"music_control",
+	"music_now_playing",
 	"photos_search",
 	"web_search",
 ]);

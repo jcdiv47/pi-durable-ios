@@ -117,6 +117,9 @@ targets:
         NSHealthShareUsageDescription: Pi reads the health data you ask it about.
         NSLocationWhenInUseUsageDescription: Pi looks up where you are only when a request needs it, such as nearby places or the weather.
         NSHealthUpdateUsageDescription: Pi saves health data only when you ask it to.
+        # The music tools (`MusicTools`). Searching the catalog also needs MusicKit under the App ID's App Services in the
+        # developer portal; no entitlement.
+        NSAppleMusicUsageDescription: Pi searches Apple Music and your music library, and plays and pauses music in the Music app, when you ask it to.
         NSPhotoLibraryUsageDescription: Pi searches your photos on this iPhone when you ask it to find one. The photos never leave your iPhone.
         NSCameraUsageDescription: Pi uses the camera only when you take a photo to attach to a message.
         NSMicrophoneUsageDescription: Pi listens only while you dictate a message or talk to Pi, and sends what it hears to OpenAI to turn it into text or answer you. Conversations with Pi are recorded on this iPhone so you can play them back; you can turn that off in Settings.

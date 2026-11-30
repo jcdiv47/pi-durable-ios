@@ -3,7 +3,7 @@ import MapKit
 import PiUI
 import SwiftUI
 
-// Native cards for Apple tool and web search results (weather in WeatherCard.swift), drawn under a run's "Worked" row. They read the result's parsed output
+// Native cards for Apple tool and web search results (weather in WeatherCard.swift, music in MusicCard.swift), drawn under a run's "Worked" row. They read the result's parsed output
 // (`cardTools` in js/src/app/display.ts); a result without one, or one that does not decode, shows no card.
 
 /// What a tool result shows as a card.
@@ -15,6 +15,8 @@ enum ResultCardContent {
     case web(WebSearchResult)
     case photos(PhotosResult)
     case weather(WeatherResult)
+    case musicSearch(MusicSearchResult)
+    case musicPlayback(MusicPlaybackResult)
 
     init?(call: ToolCallItem, result: DisplayItem) {
         guard result.isError != true, let data = result.data else { return nil }
@@ -46,6 +48,12 @@ enum ResultCardContent {
         case "weather_current", "weather_forecast":
             guard let value = data.decoded(WeatherResult.self), value.current != nil || value.hourly?.isEmpty == false || value.daily?.isEmpty == false else { return nil }
             self = .weather(value)
+        case "music_search":
+            guard let value = data.decoded(MusicSearchResult.self) else { return nil }
+            self = .musicSearch(value)
+        case "music_play", "music_control", "music_now_playing":
+            guard let value = data.decoded(MusicPlaybackResult.self) else { return nil }
+            self = .musicPlayback(value)
         case "health_query":
             guard let value = data.decoded(HealthResult.self), !value.buckets.isEmpty else { return nil }
             self = .health(value)
@@ -111,6 +119,10 @@ struct ResultCard: View {
             PhotosCard(value: value)
         case let .weather(value):
             WeatherCard(value: value)
+        case let .musicSearch(value):
+            MusicSearchCard(value: value)
+        case let .musicPlayback(value):
+            MusicPlaybackCard(value: value)
         }
     }
 }

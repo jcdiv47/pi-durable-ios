@@ -95,13 +95,17 @@ struct ChatComponentsGallery: View {
                 }
                 section("Result card") {
                     ResultCardShell(source: "Sample", symbol: "sparkles", tint: .indigo, title: "A result card", subtitle: "Header, share, expand", share: "Sample") { _ in
-                        Text("Apple tool results draw in this frame: Reminders, Calendar, Health, Location, Weather, Web and Photos.")
+                        Text("Apple tool results draw in this frame: Reminders, Calendar, Health, Location, Weather, Music, Web and Photos.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                 }
                 section("Weather card") {
                     if let weather = Self.weather { WeatherCard(value: weather) }
+                }
+                section("Music cards") {
+                    if let search = Self.musicSearch { MusicSearchCard(value: search) }
+                    if let playback = Self.musicPlayback { MusicPlaybackCard(value: playback) }
                 }
                 section("Pi's card") {
                     // A card Pi designs (PiUI), drawn with the same tokens as the result card above.
@@ -200,6 +204,31 @@ struct ChatComponentsGallery: View {
           {"date":"2026-12-05","condition":"Sunny","symbol":"sun.max.fill","high":62,"low":46,"precipitationChance":0}]}
         """
         return try? JSONDecoder().decode(WeatherResult.self, from: Data(json.utf8))
+    }()
+
+    /// A `music_search` result with every kind, more songs than the card shows (so it expands) and one library item without artwork.
+    private static let musicSearch: MusicSearchResult? = {
+        let json = """
+        {"query":"radiohead","source":"catalog",
+         "songs":[
+          {"id":"catalog:song:1","kind":"song","title":"Weird Fishes/Arpeggi","artist":"Radiohead","album":"In Rainbows","seconds":318},
+          {"id":"catalog:song:2","kind":"song","title":"Everything In Its Right Place","artist":"Radiohead","album":"Kid A","seconds":251},
+          {"id":"catalog:song:3","kind":"song","title":"Paranoid Android","artist":"Radiohead","album":"OK Computer","seconds":387},
+          {"id":"catalog:song:4","kind":"song","title":"Reckoner","artist":"Radiohead","album":"In Rainbows","seconds":290}],
+         "albums":[{"id":"catalog:album:5","kind":"album","title":"OK Computer","artist":"Radiohead","year":1997,"tracks":12}],
+         "artists":[{"id":"catalog:artist:6","kind":"artist","title":"Radiohead"}],
+         "playlists":[{"id":"catalog:playlist:7","kind":"playlist","title":"Radiohead Essentials","curator":"Apple Music Alternative"}]}
+        """
+        return try? JSONDecoder().decode(MusicSearchResult.self, from: Data(json.utf8))
+    }()
+
+    /// What `music_play` returns after starting an album on shuffle.
+    private static let musicPlayback: MusicPlaybackResult? = {
+        let json = """
+        {"playing":{"id":"catalog:album:5","kind":"album","title":"OK Computer","artist":"Radiohead"},
+         "nowPlaying":{"status":"playing","title":"Paranoid Android","artist":"Radiohead","album":"OK Computer","shuffle":true}}
+        """
+        return try? JSONDecoder().decode(MusicPlaybackResult.self, from: Data(json.utf8))
     }()
 
     private static let records = """

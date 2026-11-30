@@ -13,6 +13,8 @@
 //   "todo …"      → reminders_create due today at 18:00 (asks for approval)
 //   "where …"     → location_current
 //   "weather …"   → weather_forecast for the rest of the prompt as the place (the iPhone's location without one)
+//   "music …"     → music_search for the rest of the prompt
+//   "pause"       → music_control pause
 //   "search …"    → web_search for the rest of the prompt
 //   "read <url>"  → web_fetch the URL (asks unless the conversation already holds it)
 //   "follow …"    → web_fetch a URL that the offline search only mentions in a snippet (asks)
@@ -248,6 +250,10 @@ export function createScriptedModel() {
 				return fauxAssistantMessage([fauxThinking("They want formatting. A list, a table and some code."), fauxText(markdownAnswer)]);
 			case "photos":
 				return fauxAssistantMessage(fauxToolCall("photos_search", { query: prompt.slice(7) || "a sunset" }), { stopReason: "toolUse" });
+			case "music":
+				return fauxAssistantMessage(fauxToolCall("music_search", { query: prompt.slice(6).trim() || "Bonobo" }), { stopReason: "toolUse" });
+			case "pause":
+				return fauxAssistantMessage(fauxToolCall("music_control", { action: "pause" }), { stopReason: "toolUse" });
 			case "weather": {
 				const place = prompt.slice(8).trim();
 				return fauxAssistantMessage(fauxToolCall("weather_forecast", place ? { place } : {}), { stopReason: "toolUse" });
