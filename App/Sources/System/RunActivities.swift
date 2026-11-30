@@ -14,6 +14,8 @@ final class RunActivities {
     /// Activities whose run has been seen busy. The frame right after a send can still show the conversation idle
     /// (the input is admitted before its run starts); only a run seen going can end.
     private var running: Set<Int> = []
+    /// Activities ended with their answer, still on the Lock Screen, and the task ending them (so a dismissal comes after).
+    private var finished: [Int: (activity: ActivityBox, ending: Task<Void, Never>)] = [:]
 
     init(store: ChatStore) {
         self.store = store
@@ -64,7 +66,10 @@ final class RunActivities {
             )
             activities[state.id] = nil
             shown[state.id] = nil
-            Self.end(activity, .init(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(15 * 60)))
+            finished[state.id] = (
+                ActivityBox(activity: activity),
+                Self.end(activity, .init(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(15 * 60)))
+            )
             return
         }
         var next = Self.status(state.live, approval: approval, waitingForNetwork: store.waitingForNetwork)
@@ -81,6 +86,16 @@ final class RunActivities {
         running.remove(id)
         shown[id] = nil
         if let activity = activities.removeValue(forKey: id) { Self.end(activity, nil, dismissalPolicy: .immediate) }
+        dismissFinished(conversationId: id)
+    }
+
+    /// The run's answer went out as a notification: its ended activity would show the same answer again, so it goes.
+    func dismissFinished(conversationId id: Int) {
+        guard let (box, ending) = finished.removeValue(forKey: id).map({ ($0.activity, $0.ending) }) else { return }
+        Task.detached {
+            await ending.value
+            await box.activity.end(nil, dismissalPolicy: .immediate)
+        }
     }
 
     /// `Activity` is not `Sendable`; its async methods are called from outside the main actor, holding nothing else.
@@ -88,9 +103,10 @@ final class RunActivities {
         let activity: Activity<PiRunAttributes>
     }
 
-    private static func end(_ activity: Activity<PiRunAttributes>, _ content: ActivityContent<PiRunAttributes.ContentState>?, dismissalPolicy: ActivityUIDismissalPolicy) {
+    @discardableResult
+    private static func end(_ activity: Activity<PiRunAttributes>, _ content: ActivityContent<PiRunAttributes.ContentState>?, dismissalPolicy: ActivityUIDismissalPolicy) -> Task<Void, Never> {
         let box = ActivityBox(activity: activity)
-        Task.detached { await box.activity.end(content, dismissalPolicy: dismissalPolicy) }
+        return Task.detached { await box.activity.end(content, dismissalPolicy: dismissalPolicy) }
     }
 
     /// What the run is doing, in a few words; changes only at steps, not with every streamed token.

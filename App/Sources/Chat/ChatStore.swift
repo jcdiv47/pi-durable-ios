@@ -1422,7 +1422,10 @@ final class ChatStore {
         let intelligence = intelligence
         Task {
             let body = summarize ? await intelligence.summary(of: text) ?? text : text
-            await notifications.postAnswer(conversationId: conversation.id, entryId: answer.id, title: title, text: body)
+            // The notification carries the answer from here; the run's Live Activity would show it a second time.
+            if await notifications.postAnswer(conversationId: conversation.id, entryId: answer.id, title: title, text: body) {
+                activities.dismissFinished(conversationId: conversation.id)
+            }
         }
     }
 

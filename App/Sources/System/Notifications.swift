@@ -72,15 +72,16 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         center.removeDeliveredNotifications(withIdentifiers: stale)
     }
 
-    /// A run that ended while the app was away. One per answer entry.
-    func postAnswer(conversationId: Int, entryId: Int, title: String, text: String) async {
+    /// A run that ended while the app was away. One per answer entry. False when it could not be posted.
+    @discardableResult
+    func postAnswer(conversationId: Int, entryId: Int, title: String, text: String) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = String(text.prefix(400))
         content.categoryIdentifier = Self.messageCategory
         content.threadIdentifier = "conversation-\(conversationId)"
         content.userInfo = ["conversationId": conversationId]
-        await add("answer-\(conversationId)-\(entryId)", content, trigger: nil)
+        return await add("answer-\(conversationId)-\(entryId)", content, trigger: nil)
     }
 
     /// A deleted conversation's delivered and pending notifications: its answers, approvals and scheduled reminders.
@@ -137,11 +138,14 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         let conversationId: Int?
     }
 
-    private func add(_ identifier: String, _ content: UNNotificationContent, trigger: UNNotificationTrigger?) async {
+    @discardableResult
+    private func add(_ identifier: String, _ content: UNNotificationContent, trigger: UNNotificationTrigger?) async -> Bool {
         do {
             try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+            return true
         } catch {
             store.diagnostics.record("warn", "notify", "Could not post \(identifier): \(error.localizedDescription)")
+            return false
         }
     }
 
