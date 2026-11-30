@@ -22,7 +22,7 @@ public final class AppleToolHost: Sendable {
     /// Names this host answers; anything else is the caller's.
     public static let handlers: Set<String> = [
         "calendar.query", "calendar.createEvent", "reminders.query", "reminders.lists", "reminders.update", "reminders.create", "reminders.complete", "health.query", "location.current", "photos.search", "alarms.set", "alarms.list", "alarms.cancel",
-        "weather.current", "weather.forecast", "music.search", "music.play", "music.control", "music.status",
+        "weather.current", "weather.forecast", "music.search", "music.playlistSongs", "music.play", "music.control", "music.status",
     ]
 
     public func handle(_ name: String, _ json: String) async throws -> String {
@@ -46,6 +46,7 @@ public final class AppleToolHost: Sendable {
         case "weather.current": result = try await weather.current(decode(data))
         case "weather.forecast": result = try await weather.forecast(decode(data))
         case "music.search": result = try await music.search(decode(data))
+        case "music.playlistSongs": result = try await music.playlistSongs(decode(data))
         case "music.play": result = try await music.play(decode(data))
         case "music.control": result = try await music.control(decode(data))
         case "music.status": result = try await music.status()

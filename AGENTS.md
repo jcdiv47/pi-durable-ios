@@ -91,7 +91,8 @@ JavaScriptCore runtime.
   answers are cached for 10 minutes by place (`WeatherCache`), and the App ID needs WeatherKit under App Services in the
   developer portal as well as the entitlement. The app's `WeatherCard` draws them, always with Apple Weather's mark and
   data sources link (WeatherKit's terms). `music_search` finds songs, albums, artists and playlists in the Apple Music
-  catalog or the user's library; `music_play`, `music_control` and `music_now_playing` drive the Music app
+  catalog or the user's library; `music_playlist_songs` lists songs in either source's playlists in order, using `nextOffset`
+  to page through all entries. `music_play`, `music_control` and `music_now_playing` drive the Music app
   (`SystemMusicPlayer`), so playback outlives Pi. Item IDs are `<catalog|library>:<kind>:<MusicKit ID>` (`MusicItemRef`).
   The catalog needs MusicKit under the App ID's App Services, and playing it an Apple Music subscription. Play and
   control are not replay-safe (a replay would restart or skip what is playing). The app's `MusicCard` draws them. The app's `PhotosCard` draws the

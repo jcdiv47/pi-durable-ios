@@ -37,6 +37,22 @@ struct MusicItemRef: Equatable, Sendable {
     static func limit(_ value: Int?) -> Int { min(max(value ?? 5, 1), 25) }
 }
 
+/// An offset counts playlist entries, not just songs: MusicKit can also return videos and unavailable items.
+struct MusicPlaylistSongsRequest: Decodable {
+    let id: String
+    let offset: Int?
+    let limit: Int?
+
+    func playlistRef() throws -> MusicItemRef {
+        let ref = try MusicItemRef(id)
+        guard ref.kind == .playlist else { throw AppleToolError("Use a playlist ID from music_search.") }
+        return ref
+    }
+
+    var pageOffset: Int { max(offset ?? 0, 0) }
+    var pageLimit: Int { min(max(limit ?? 25, 1), 50) }
+}
+
 #if os(iOS)
 import MusicKit
 
@@ -88,6 +104,64 @@ final class MusicTools: Sendable {
         return result
     }
 
+    func playlistSongs(_ args: MusicPlaylistSongsRequest) async throws -> [String: Any] {
+        let ref = try args.playlistRef()
+        try await authorize()
+        let playlist = try await findPlaylist(ref)
+
+        switch ref.source {
+        case .catalog:
+            let loaded = try await playlist.with([.tracks], preferredSource: .catalog)
+            return try await playlistSongPage(loaded.tracks, playlist: playlist, ref: ref, args: args) { track in
+                guard case let .song(song) = track else { return nil }
+                return song
+            }
+        case .library:
+            let loaded = try await playlist.with([.entries], preferredSource: .library)
+            return try await playlistSongPage(loaded.entries, playlist: playlist, ref: ref, args: args) { entry in
+                guard case let .song(song)? = entry.item else { return nil }
+                return song
+            }
+        }
+    }
+
+    private func playlistSongPage<Entry: MusicItem & Decodable>(
+        _ firstBatch: MusicItemCollection<Entry>?, playlist: Playlist, ref: MusicItemRef,
+        args: MusicPlaylistSongsRequest, song: (Entry) -> Song?
+    ) async throws -> [String: Any] {
+        var songs: [[String: Any]] = []
+        var position = 0
+        var remaining = args.pageLimit
+        var nextOffset: Int?
+        var batch = firstBatch
+        // Use MusicKit's continuation, not the size of the initial relationship. The tool's offset is stateless
+        // so that following it still works after a relaunch.
+        while let current = batch {
+            try Task.checkCancellation()
+            let skip = min(max(args.pageOffset - position, 0), current.count)
+            let entries = current.dropFirst(skip)
+            position += skip
+            let count = min(remaining, entries.count)
+            for entry in entries.prefix(count) {
+                position += 1
+                guard let track = song(entry) else { continue }
+                var row: [String: Any] = ["position": position, "title": track.title, "artist": track.artistName]
+                row["album"] = track.albumTitle
+                if let duration = track.duration { row["seconds"] = Int(duration.rounded()) }
+                songs.append(row)
+            }
+            remaining -= count
+            if remaining == 0 {
+                if entries.count > count || current.hasNextBatch { nextOffset = position }
+                break
+            }
+            batch = try await current.nextBatch()
+        }
+        var result: [String: Any] = ["playlist": describe(playlist, ref.source), "songs": songs]
+        if let nextOffset { result["nextOffset"] = nextOffset }
+        return result
+    }
+
     func play(_ args: PlayArguments) async throws -> [String: Any] {
         try await authorize()
         let ref = try MusicItemRef(args.id)
@@ -106,7 +180,7 @@ final class MusicTools: Sendable {
             player.queue = [album]
             described = describe(album, ref.source)
         case .playlist:
-            let playlist: Playlist = try await item(ref, catalog: { .init(matching: \.id, equalTo: $0) }, library: { id in Self.library { $0.filter(matching: \.id, equalTo: id) } })
+            let playlist = try await findPlaylist(ref)
             player.queue = [playlist]
             described = describe(playlist, ref.source)
         case .artist:
@@ -209,6 +283,10 @@ final class MusicTools: Sendable {
         }
         guard let found else { throw AppleToolError("No \(ref.kind.rawValue) with id \(ref.text); search again with music_search.") }
         return found
+    }
+
+    private func findPlaylist(_ ref: MusicItemRef) async throws -> Playlist {
+        try await item(ref, catalog: { .init(matching: \.id, equalTo: $0) }, library: { id in Self.library { $0.filter(matching: \.id, equalTo: id) } })
     }
 
     private static func library<T: MusicLibraryRequestable>(_ build: (inout MusicLibraryRequest<T>) -> Void) -> MusicLibraryRequest<T> {

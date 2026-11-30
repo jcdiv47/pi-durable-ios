@@ -184,7 +184,7 @@ const weatherForecast = defineTool({
 	execute: async (args, _api, context) => json(await hostCall("weather.forecast", args, context.abortSignal)),
 });
 
-// Apple Music: search the catalog or the user's library, and play and control the Music app. music_play and
+// Apple Music: search the catalog or the user's library, list playlist songs, and control the Music app. music_play and
 // music_control are not replay-safe: after a crash, playing or skipping again could restart or skip what the user is
 // listening to, so an interrupted call comes back as interrupted and the model checks music_now_playing.
 const musicSearch = defineTool({
@@ -203,6 +203,21 @@ const musicSearch = defineTool({
 	}),
 	replay: "safe",
 	execute: async (args, _api, context) => json(await hostCall("music.search", args, context.abortSignal)),
+});
+
+const musicPlaylistSongs = defineTool({
+	name: "music_playlist_songs",
+	description:
+		"List songs in an Apple Music catalog or library playlist, in playlist order (including repeats), without starting playback. " +
+		"Find the playlist ID with music_search. For the full list, keep passing nextOffset as offset until nextOffset is absent, " +
+		"even if a page has no songs. Music videos and entries whose song MusicKit cannot resolve are omitted.",
+	parameters: obj({
+		id: str({ description: "A playlist ID from music_search" }),
+		offset: opt(int({ description: "Start at this zero-based playlist entry offset (default 0); use the previous nextOffset" })),
+		limit: opt(int({ description: "Playlist entries per page, including skipped entries (default 25, at most 50)" })),
+	}),
+	replay: "safe",
+	execute: async (args, _api, context) => json(await hostCall("music.playlistSongs", args, context.abortSignal)),
 });
 
 const musicPlay = defineTool({
@@ -327,7 +342,7 @@ const contextSection = section("context", () => {
 export const AppleTools = defineExtension({
 	name: "apple",
 	sections: [contextSection],
-	tools: [currentTime, locationCurrent, weatherCurrent, weatherForecast, musicSearch, musicPlay, musicControl, musicNowPlaying, photosSearch, calendarQuery, remindersQuery, calendarCreateEvent, remindersCreate, remindersLists, remindersUpdate, remindersComplete, alarmsSet, alarmsList, alarmsCancel, healthQuery],
+	tools: [currentTime, locationCurrent, weatherCurrent, weatherForecast, musicSearch, musicPlaylistSongs, musicPlay, musicControl, musicNowPlaying, photosSearch, calendarQuery, remindersQuery, calendarCreateEvent, remindersCreate, remindersLists, remindersUpdate, remindersComplete, alarmsSet, alarmsList, alarmsCancel, healthQuery],
 });
 
 /** Tool names with what they do, for the approval settings screen. */

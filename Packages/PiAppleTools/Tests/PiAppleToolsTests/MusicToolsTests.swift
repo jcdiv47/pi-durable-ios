@@ -15,6 +15,20 @@ struct MusicToolsTests {
         }
     }
 
+    @Test func playlistRequestsAcceptBothSourcesAndBoundThePageSize() throws {
+        let catalog = MusicPlaylistSongsRequest(id: "catalog:playlist:pl.abc", offset: nil, limit: nil)
+        #expect(try catalog.playlistRef().source == .catalog)
+        #expect(catalog.pageOffset == 0 && catalog.pageLimit == 25)
+
+        let library = MusicPlaylistSongsRequest(id: "library:playlist:p.abc", offset: 25, limit: 500)
+        #expect(try library.playlistRef().source == .library)
+        #expect(library.pageOffset == 25 && library.pageLimit == 50)
+
+        let song = MusicPlaylistSongsRequest(id: "catalog:song:1", offset: -1, limit: 0)
+        #expect(throws: AppleToolError.self) { try song.playlistRef() }
+        #expect(song.pageOffset == 0 && song.pageLimit == 1)
+    }
+
     @Test func searchKindsAndLimit() throws {
         #expect(try MusicItemRef.kinds(nil) == MusicItemRef.Kind.allCases)
         #expect(try MusicItemRef.kinds(["albums", "Songs"]) == [.album, .song])
