@@ -3,6 +3,44 @@ import Testing
 @testable import PiAppleTools
 
 struct WeatherToolsTests {
+    @Test func cityNamesResolveWithoutMapKit() throws {
+        let singapore = try #require(WeatherCities.find("  SINGAPORE "))
+        #expect(singapore.countryCode == "SG")
+        #expect(singapore.timeZone.identifier == "Asia/Singapore")
+        let sanFrancisco = try #require(WeatherCities.find("San Francisco, California"))
+        #expect(sanFrancisco.timeZone.identifier == "America/Los_Angeles")
+        #expect(WeatherCities.find("Zurich, Switzerland")?.name == "Zürich")
+        #expect(WeatherCities.find("New York, NY")?.name == "New York City")
+    }
+
+    @Test func cityQualifiersDisambiguateMatches() {
+        #expect(WeatherCities.find("Paris")?.countryCode == "FR")
+        #expect(WeatherCities.find("Paris, TX, USA")?.region == "Texas")
+        #expect(WeatherCities.find("Paris, California") == nil)
+        #expect(WeatherCities.find("10 Main Street, Paris") == nil)
+    }
+
+    @Test(arguments: [
+        ("San Francisco,", "US"), ("Los Angeles, ", "US"), ("Paris, , France", "FR"),
+        ("Shanghai, China", "CN"), ("Istanbul, Turkey", "TR"), ("Prague, Czech Republic", "CZ"),
+        ("Dubai, UAE", "AE"), ("London, UK", "GB"), ("Toronto, ON", "CA"), ("Sydney, NSW", "AU"),
+        ("Cologne", "DE"), ("Hanover", "DE"), ("Mecca", "SA"), ("Medina", "SA"),
+        ("Calcutta", "IN"), ("Bruges", "BE"), ("Odessa", "UA"),
+    ])
+    func cityNamesWithAliasesOrQualifiers(query: String, countryCode: String) {
+        #expect(WeatherCities.find(query)?.countryCode == countryCode)
+    }
+
+    @Test func commasInsideCityNamesAreSupported() {
+        #expect(WeatherCities.find("Mianzhu, Deyang, Sichuan, China")?.name == "Mianzhu, Deyang, Sichuan")
+    }
+
+    @Test func cityLabelsOmitRepeatedNames() {
+        #expect(WeatherCities.find("Singapore")?.label == nil)
+        #expect(WeatherCities.find("Tokyo")?.label == "Japan")
+        #expect(WeatherCities.find("San Francisco, CA")?.label == "California, United States")
+    }
+
     @Test func unitsFollowTheMeasurementSystem() {
         let us = WeatherUnits(.us)
         #expect(us.labels == ["temperature": "°F", "speed": "mph", "precipitation": "in"])

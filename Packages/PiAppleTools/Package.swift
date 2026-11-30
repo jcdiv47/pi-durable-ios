@@ -8,7 +8,7 @@ let package = Package(
     // PiUI for the alarms' metadata type, which the widget extension's Live Activity shares.
     dependencies: [.package(path: "../PiUI")],
     targets: [
-        .target(name: "PiAppleTools", dependencies: ["PiUI"]),
+        .target(name: "PiAppleTools", dependencies: ["PiUI"], resources: [.copy("Resources/WeatherCities.tsv")]),
         .testTarget(name: "PiAppleToolsTests", dependencies: ["PiAppleTools"]),
     ]
 )
