@@ -3,7 +3,7 @@ import MapKit
 import PiUI
 import SwiftUI
 
-// Native cards for Apple tool and web search results, drawn under a run's "Worked" row. They read the result's parsed output
+// Native cards for Apple tool and web search results (weather in WeatherCard.swift), drawn under a run's "Worked" row. They read the result's parsed output
 // (`cardTools` in js/src/app/display.ts); a result without one, or one that does not decode, shows no card.
 
 /// What a tool result shows as a card.
@@ -14,6 +14,7 @@ enum ResultCardContent {
     case health(HealthResult)
     case web(WebSearchResult)
     case photos(PhotosResult)
+    case weather(WeatherResult)
 
     init?(call: ToolCallItem, result: DisplayItem) {
         guard result.isError != true, let data = result.data else { return nil }
@@ -42,6 +43,9 @@ enum ResultCardContent {
         case "location_current":
             guard let value = data.decoded(LocationResult.self) else { return nil }
             self = .location(value)
+        case "weather_current", "weather_forecast":
+            guard let value = data.decoded(WeatherResult.self), value.current != nil || value.hourly?.isEmpty == false || value.daily?.isEmpty == false else { return nil }
+            self = .weather(value)
         case "health_query":
             guard let value = data.decoded(HealthResult.self), !value.buckets.isEmpty else { return nil }
             self = .health(value)
@@ -105,6 +109,8 @@ struct ResultCard: View {
             WebSearchCard(value: value)
         case let .photos(value):
             PhotosCard(value: value)
+        case let .weather(value):
+            WeatherCard(value: value)
         }
     }
 }

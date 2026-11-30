@@ -102,6 +102,8 @@ const cardTools = new Set([
 	"calendar_create_event",
 	"health_query",
 	"location_current",
+	"weather_current",
+	"weather_forecast",
 	"photos_search",
 	"web_search",
 ]);

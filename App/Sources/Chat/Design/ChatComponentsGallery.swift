@@ -95,10 +95,13 @@ struct ChatComponentsGallery: View {
                 }
                 section("Result card") {
                     ResultCardShell(source: "Sample", symbol: "sparkles", tint: .indigo, title: "A result card", subtitle: "Header, share, expand", share: "Sample") { _ in
-                        Text("Apple tool results draw in this frame: Reminders, Calendar, Health, Location, Web and Photos.")
+                        Text("Apple tool results draw in this frame: Reminders, Calendar, Health, Location, Weather, Web and Photos.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
+                }
+                section("Weather card") {
+                    if let weather = Self.weather { WeatherCard(value: weather) }
                 }
                 section("Pi's card") {
                     // A card Pi designs (PiUI), drawn with the same tokens as the result card above.
@@ -170,6 +173,34 @@ struct ChatComponentsGallery: View {
     +    var short: String { "Hi" }
      }
     """
+
+    /// A `weather_forecast`-shaped result with current conditions and an alert, so every part of the card draws.
+    private static let weather: WeatherResult? = {
+        let json = """
+        {"place":{"name":"Golden Gate Park","city":"San Francisco, CA","timeZone":"America/Los_Angeles"},
+         "units":{"temperature":"°F","speed":"mph","precipitation":"in"},
+         "current":{"condition":"Partly Cloudy","symbol":"cloud.sun.fill","temperature":61,"feelsLike":58,"humidity":72,"uvIndex":3,
+                    "wind":{"speed":12,"direction":"W"}},
+         "today":{"date":"2026-11-30","condition":"Partly Cloudy","symbol":"cloud.sun.fill","high":64,"low":52,"precipitationChance":10},
+         "alerts":[{"summary":"Wind Advisory until 6 PM","severity":"moderate","source":"National Weather Service"}],
+         "hourly":[
+          {"at":"2026-11-30T12:00:00-08:00","symbol":"cloud.sun.fill","temperature":61,"precipitationChance":10},
+          {"at":"2026-11-30T13:00:00-08:00","symbol":"cloud.sun.fill","temperature":63,"precipitationChance":10},
+          {"at":"2026-11-30T14:00:00-08:00","symbol":"cloud.fill","temperature":63,"precipitationChance":20},
+          {"at":"2026-11-30T15:00:00-08:00","symbol":"cloud.drizzle.fill","temperature":60,"precipitationChance":40},
+          {"at":"2026-11-30T16:00:00-08:00","symbol":"cloud.rain.fill","temperature":58,"precipitationChance":70},
+          {"at":"2026-11-30T17:00:00-08:00","symbol":"cloud.rain.fill","temperature":56,"precipitationChance":60},
+          {"at":"2026-11-30T18:00:00-08:00","symbol":"cloud.moon.fill","temperature":55,"precipitationChance":20}],
+         "daily":[
+          {"date":"2026-11-30","condition":"Rain","symbol":"cloud.rain.fill","high":64,"low":52,"precipitationChance":70},
+          {"date":"2026-12-01","condition":"Mostly Sunny","symbol":"sun.max.fill","high":66,"low":50,"precipitationChance":0},
+          {"date":"2026-12-02","condition":"Cloudy","symbol":"cloud.fill","high":60,"low":49,"precipitationChance":10},
+          {"date":"2026-12-03","condition":"Showers","symbol":"cloud.heavyrain.fill","high":57,"low":47,"precipitationChance":80},
+          {"date":"2026-12-04","condition":"Partly Cloudy","symbol":"cloud.sun.fill","high":59,"low":45,"precipitationChance":20},
+          {"date":"2026-12-05","condition":"Sunny","symbol":"sun.max.fill","high":62,"low":46,"precipitationChance":0}]}
+        """
+        return try? JSONDecoder().decode(WeatherResult.self, from: Data(json.utf8))
+    }()
 
     private static let records = """
     [{"host":"nas","load":0.42,"disk":"71%","up":true},{"host":"pi-hole","load":0.08,"disk":"23%","up":true},{"host":"backup","load":null,"disk":"—","up":false}]

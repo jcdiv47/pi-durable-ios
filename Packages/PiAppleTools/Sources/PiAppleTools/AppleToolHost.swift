@@ -9,13 +9,19 @@ public final class AppleToolHost: Sendable {
     let health = HealthTools()
     let location = LocationTools()
     let alarms = AlarmTools()
+    let weather: WeatherTools
     #endif
 
-    public init() {}
+    public init() {
+        #if os(iOS)
+        weather = WeatherTools(location: location)
+        #endif
+    }
 
     /// Names this host answers; anything else is the caller's.
     public static let handlers: Set<String> = [
         "calendar.query", "calendar.createEvent", "reminders.query", "reminders.lists", "reminders.update", "reminders.create", "reminders.complete", "health.query", "location.current", "photos.search", "alarms.set", "alarms.list", "alarms.cancel",
+        "weather.current", "weather.forecast",
     ]
 
     public func handle(_ name: String, _ json: String) async throws -> String {
@@ -36,6 +42,8 @@ public final class AppleToolHost: Sendable {
         case "alarms.set": result = try await alarms.set(decode(data))
         case "alarms.list": result = try await alarms.list()
         case "alarms.cancel": result = try await alarms.cancel(decode(data))
+        case "weather.current": result = try await weather.current(decode(data))
+        case "weather.forecast": result = try await weather.forecast(decode(data))
         #endif
         default: throw AppleToolError("No Apple tool handler named \(name)")
         }
@@ -84,10 +92,18 @@ enum ISODate {
         throw AppleToolError("\(field) is not an ISO 8601 date: \(text)")
     }
 
-    static func format(_ date: Date) -> String {
+    static func format(_ date: Date, in zone: TimeZone = .current) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
-        formatter.timeZone = .current
+        formatter.timeZone = zone
+        return formatter.string(from: date)
+    }
+
+    /// The calendar date, `yyyy-MM-dd`, in a time zone: a forecast day is the place's day, not the iPhone's.
+    static func day(_ date: Date, in zone: TimeZone) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate]
+        formatter.timeZone = zone
         return formatter.string(from: date)
     }
 }

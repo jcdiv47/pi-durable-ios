@@ -137,6 +137,8 @@ targets:
         com.apple.security.application-groups: [group.dev.jcdiv47.pidurable.app]
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
+        # The weather tools (`WeatherTools`). Also needs WeatherKit under the App ID's App Services in the developer portal.
+        com.apple.developer.weatherkit: true
         keychain-access-groups: [$(AppIdentifierPrefix)dev.jcdiv47.pidurable.app.shared]
 
   PiWidgets:
