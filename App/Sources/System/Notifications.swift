@@ -73,7 +73,6 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// A run that ended while the app was away. One per answer entry. False when it could not be posted.
-    @discardableResult
     func postAnswer(conversationId: Int, entryId: Int, title: String, text: String) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = title

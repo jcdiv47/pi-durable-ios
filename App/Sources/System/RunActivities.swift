@@ -14,8 +14,6 @@ final class RunActivities {
     /// Activities whose run has been seen busy. The frame right after a send can still show the conversation idle
     /// (the input is admitted before its run starts); only a run seen going can end.
     private var running: Set<Int> = []
-    /// Activities ended with their answer, still on the Lock Screen, and the task ending them (so a dismissal comes after).
-    private var finished: [Int: (activity: ActivityBox, ending: Task<Void, Never>)] = [:]
 
     init(store: ChatStore) {
         self.store = store
@@ -49,12 +47,14 @@ final class RunActivities {
         }
     }
 
-    func update(_ state: ConversationState, approval: ApprovalRequest?) {
-        guard let activity = activities[state.id], let previous = shown[state.id] else { return }
+    /// Returns the activity a run just ended with its answer, still on the Lock Screen.
+    @discardableResult
+    func update(_ state: ConversationState, approval: ApprovalRequest?) -> FinishedActivity? {
+        guard let activity = activities[state.id], let previous = shown[state.id] else { return nil }
         if state.live.busy {
             running.insert(state.id)
         } else {
-            guard running.remove(state.id) != nil else { return }
+            guard running.remove(state.id) != nil else { return nil }
             let answer = state.items.last { $0.kind == .assistant }
             let stopped = answer?.stopReason == "aborted"
             let final = PiRunAttributes.ContentState(
@@ -66,19 +66,19 @@ final class RunActivities {
             )
             activities[state.id] = nil
             shown[state.id] = nil
-            finished[state.id] = (
-                ActivityBox(activity: activity),
-                Self.end(activity, .init(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(15 * 60)))
+            return FinishedActivity(
+                box: ActivityBox(activity: activity),
+                ending: Self.end(activity, .init(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(15 * 60)))
             )
-            return
         }
         var next = Self.status(state.live, approval: approval, waitingForNetwork: store.waitingForNetwork)
         next.startedAt = previous.startedAt
-        guard next != previous else { return }
+        guard next != previous else { return nil }
         shown[state.id] = next
         let content = ActivityContent(state: next, staleDate: .now.addingTimeInterval(3600))
         let box = ActivityBox(activity: activity)
         Task.detached { await box.activity.update(content) }
+        return nil
     }
 
     /// A deleted conversation's activity goes at once.
@@ -86,20 +86,24 @@ final class RunActivities {
         running.remove(id)
         shown[id] = nil
         if let activity = activities.removeValue(forKey: id) { Self.end(activity, nil, dismissalPolicy: .immediate) }
-        dismissFinished(conversationId: id)
     }
 
-    /// The run's answer went out as a notification: its ended activity would show the same answer again, so it goes.
-    func dismissFinished(conversationId id: Int) {
-        guard let (box, ending) = finished.removeValue(forKey: id).map({ ($0.activity, $0.ending) }) else { return }
-        Task.detached {
-            await ending.value
-            await box.activity.end(nil, dismissalPolicy: .immediate)
+    /// An activity ended with its run's answer, and the task ending it.
+    struct FinishedActivity: Sendable {
+        fileprivate let box: ActivityBox
+        fileprivate let ending: Task<Void, Never>
+
+        /// The answer went out as a notification, which would show it a second time: the activity goes, after its end.
+        func dismiss() {
+            Task.detached { [box, ending] in
+                await ending.value
+                await box.activity.end(nil, dismissalPolicy: .immediate)
+            }
         }
     }
 
     /// `Activity` is not `Sendable`; its async methods are called from outside the main actor, holding nothing else.
-    private struct ActivityBox: @unchecked Sendable {
+    fileprivate struct ActivityBox: @unchecked Sendable {
         let activity: Activity<PiRunAttributes>
     }
 
