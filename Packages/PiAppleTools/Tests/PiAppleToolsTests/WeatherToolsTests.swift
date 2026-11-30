@@ -28,13 +28,20 @@ struct WeatherToolsTests {
     }
 
     @Test func nearbyPlacesShareACacheEntry() {
-        let a = WeatherCache.key("current", latitude: 37.77492, longitude: -122.41942)
-        let b = WeatherCache.key("current", latitude: 37.7711, longitude: -122.4201)
-        let far = WeatherCache.key("current", latitude: 37.80, longitude: -122.41942)
+        let a = WeatherCache.key("current", latitude: 37.77492, longitude: -122.41942, period: "2026-11-30")
+        let b = WeatherCache.key("current", latitude: 37.7711, longitude: -122.4201, period: "2026-11-30")
+        let far = WeatherCache.key("current", latitude: 37.80, longitude: -122.41942, period: "2026-11-30")
         #expect(a == b)
         #expect(a != far)
         let span = WeatherSpan(days: 3, hours: 6)
-        #expect(WeatherCache.key("forecast", latitude: 1, longitude: 2, span: span) != WeatherCache.key("forecast", latitude: 1, longitude: 2))
+        #expect(WeatherCache.key("forecast", latitude: 1, longitude: 2, span: span, period: "p") != WeatherCache.key("forecast", latitude: 1, longitude: 2, period: "p"))
+    }
+
+    @Test func answersFromAnEarlierPeriodAreNotReused() {
+        // Ten minutes may cross midnight or the hour; the period in the key keeps the old answer out.
+        #expect(WeatherCache.key("current", latitude: 1, longitude: 2, period: "2026-11-30") != WeatherCache.key("current", latitude: 1, longitude: 2, period: "2026-12-01"))
+        let span = WeatherSpan(days: 5, hours: 12)
+        #expect(WeatherCache.key("forecast", latitude: 1, longitude: 2, span: span, period: "2026-11-30@1796079600") != WeatherCache.key("forecast", latitude: 1, longitude: 2, span: span, period: "2026-11-30@1796083200"))
     }
 
     @Test func cacheEntriesExpire() async {

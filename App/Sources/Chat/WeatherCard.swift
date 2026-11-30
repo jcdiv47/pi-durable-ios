@@ -85,6 +85,11 @@ struct WeatherCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        // Redrawn each minute, so "Now" and "Today" move on while the card stays on screen.
+        TimelineView(.everyMinute) { _ in card }
+    }
+
+    private var card: some View {
         ResultCardShell(
             source: "Weather",
             symbol: "cloud.sun.fill",
@@ -115,9 +120,15 @@ struct WeatherCard: View {
     private var share: String {
         var lines = ["Weather in \(value.title)"]
         if let current = value.current { lines.append("\(value.degrees(current.temperature))\(value.units.temperature.dropFirst()), \(current.condition)") }
+        for hour in value.hourly ?? [] {
+            let chance = chance(hour.precipitationChance).map { ", \($0) rain" } ?? ""
+            lines.append("\(hourName(hour.at)): \(value.degrees(hour.temperature))\(chance)")
+        }
         for day in value.daily ?? [] {
             lines.append("\(dayName(day.date)): \(day.condition), \(value.degrees(day.high)) / \(value.degrees(day.low))")
         }
+        // The attribution travels with the data (WeatherKit's terms).
+        lines.append("\nData: \(value.attribution?.service ?? "Apple Weather") · \(legalURL.absoluteString)")
         return lines.joined(separator: "\n")
     }
 
@@ -182,9 +193,9 @@ struct WeatherCard: View {
     private func hourly(_ hours: [WeatherResult.Hour]) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 18) {
-                ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
+                ForEach(hours, id: \.self) { hour in
                     VStack(spacing: 6) {
-                        Text(index == 0 ? "Now" : hourName(hour.at))
+                        Text(hourLabel(hour.at))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                         Image(systemName: hour.symbol)
@@ -246,6 +257,12 @@ struct WeatherCard: View {
         return "\(Int((Double(percent) / 10).rounded()) * 10)%"
     }
 
+    /// "Now" only for the hour in progress, so a forecast read later shows its hours by time.
+    private func hourLabel(_ text: String) -> String {
+        if let start = ISODate.date(text), start <= .now, Date.now < start.addingTimeInterval(3600) { return "Now" }
+        return hourName(text)
+    }
+
     private func hourName(_ text: String) -> String {
         guard let date = ISODate.date(text) else { return "" }
         var style = Date.FormatStyle.dateTime.hour()
@@ -268,9 +285,12 @@ struct WeatherCard: View {
 
     // MARK: Attribution
 
+    private var legalURL: URL {
+        value.attribution.flatMap { URL(string: $0.legalURL) } ?? URL(string: "https://weatherkit.apple.com/legal-attribution.html")!
+    }
+
     /// Apple Weather's mark and its data sources' page, as WeatherKit's terms require.
     private var attribution: some View {
-        let legal = value.attribution.flatMap { URL(string: $0.legalURL) } ?? URL(string: "https://weatherkit.apple.com/legal-attribution.html")!
         let logo = (colorScheme == .dark ? value.attribution?.logoDark : value.attribution?.logoLight).flatMap(URL.init(string:))
         return HStack(spacing: 8) {
             AsyncImage(url: logo) { phase in
@@ -283,7 +303,7 @@ struct WeatherCard: View {
             .frame(height: 12)
             .accessibilityLabel(value.attribution?.service ?? "Apple Weather")
             Spacer(minLength: 0)
-            Button("Data sources") { openURL(legal) }
+            Button("Data sources") { openURL(legalURL) }
                 .font(.caption)
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)

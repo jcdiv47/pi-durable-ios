@@ -52,9 +52,11 @@ actor WeatherCache {
 
     private var entries: [String: (at: Date, json: Data)] = [:]
 
-    static func key(_ kind: String, latitude: Double, longitude: Double, span: WeatherSpan? = nil) -> String {
+    /// `period` is when the answer stops being current: the place's date, and for a forecast the hour too, so a cached
+    /// answer never starts with an hour or a day that is over.
+    static func key(_ kind: String, latitude: Double, longitude: Double, span: WeatherSpan? = nil, period: String) -> String {
         let place = String(format: "%.2f,%.2f", latitude, longitude)
-        return [kind, place, span.map { "\($0.days)d\($0.hours)h" }].compactMap(\.self).joined(separator: "|")
+        return [kind, place, span.map { "\($0.days)d\($0.hours)h" }, period].compactMap(\.self).joined(separator: "|")
     }
 
     func value(_ key: String, now: Date = .now) -> Data? {
@@ -100,7 +102,7 @@ final class WeatherTools: Sendable {
 
     func current(_ args: Arguments) async throws -> [String: Any] {
         let place = try await resolve(args)
-        let key = WeatherCache.key("current", latitude: place.latitude, longitude: place.longitude)
+        let key = WeatherCache.key("current", latitude: place.latitude, longitude: place.longitude, period: ISODate.day(.now, in: place.timeZone))
         if let cached = await cached(key) { return cached }
         let (current, daily, alerts) = try await fetch {
             try await WeatherService.shared.weather(for: place.location, including: .current, .daily, .alerts)
@@ -117,11 +119,12 @@ final class WeatherTools: Sendable {
         let span = WeatherSpan(days: args.days, hours: args.hours)
         guard span.days > 0 || span.hours > 0 else { throw AppleToolError("Ask for at least one day or one hour.") }
         let place = try await resolve(args)
-        let key = WeatherCache.key("forecast", latitude: place.latitude, longitude: place.longitude, span: span)
-        if let cached = await cached(key) { return cached }
         let now = Date.now
         // The hour now, so the first hourly entry is the one in progress.
         let hourStart = Calendar.current.dateInterval(of: .hour, for: now)?.start ?? now
+        let period = "\(ISODate.day(now, in: place.timeZone))@\(Int(hourStart.timeIntervalSince1970))"
+        let key = WeatherCache.key("forecast", latitude: place.latitude, longitude: place.longitude, span: span, period: period)
+        if let cached = await cached(key) { return cached }
         let (hourly, daily) = try await fetch {
             try await WeatherService.shared.weather(
                 for: place.location,

@@ -4,7 +4,7 @@
 // reminders_complete sets a state, so running it twice is the same as once. alarms_set derives the alarm's ID from the
 // task's ID, and alarms_cancel succeeds when the alarm is already gone.
 
-import { arr, bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, int, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
 import { hostCall } from "../host/hostcall.ts";
 
@@ -177,8 +177,8 @@ const weatherForecast = defineTool({
 		"The user sees it as a weather card.",
 	parameters: obj({
 		...weatherPlace,
-		hours: opt(num({ description: "Hours of hourly forecast from now (default 12, at most 48, 0 for none)" })),
-		days: opt(num({ description: "Days of daily forecast from today (default 5, at most 10, 0 for none)" })),
+		hours: opt(int({ description: "Hours of hourly forecast from now (default 12, at most 48, 0 for none)" })),
+		days: opt(int({ description: "Days of daily forecast from today (default 5, at most 10, 0 for none)" })),
 	}),
 	replay: "safe",
 	execute: async (args, _api, context) => json(await hostCall("weather.forecast", args, context.abortSignal)),
