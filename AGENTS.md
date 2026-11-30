@@ -164,6 +164,10 @@ build and install. `PI_CONFIGURATION=Release` builds Release.
   (the build number), commits `project.yml` and tags it `v<version>`. It pushes nothing; it prints the push and
   `gh release create` commands. Set versions only there (every target reads the project-wide settings), never with
   `agvtool` or in an `info:` block.
+- `ci_scripts/ci_post_clone.sh`: Xcode Cloud's setup: installs Bun and XcodeGen, generates the project and copies in
+  `ci_scripts/Package.resolved` (Xcode Cloud never resolves packages itself). After changing a package dependency,
+  run `xcodebuild -resolvePackageDependencies -project PiDurable.xcodeproj -scheme PiApp` and copy the project's
+  `Package.resolved` there; after a local Bun upgrade, update the version the script installs.
 
 The app's modes are launch arguments (`-PiMode <mode>`); see `LaunchMode` in `App/Sources/PiApp.swift`.
 
