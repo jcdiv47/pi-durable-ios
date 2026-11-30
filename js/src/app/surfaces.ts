@@ -3,7 +3,7 @@
 // as of its fork point, and old versions stay readable. The catalog, validator and renderer are Swift's
 // (PiUI's `SurfaceHost`, through `hostCall`): this file stores specs and Swift checks, draws and exports them.
 
-import type { JsonValue } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { Context } from "@earendil-works/chord/context";
 import { arr, lit, map, num, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
 import { defineDoc, defineExtension, defineTool, section, type ToolExecutionApi } from "@earendil-works/pi-durable";

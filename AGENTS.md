@@ -117,8 +117,8 @@ JavaScriptCore runtime.
   `scripted/assistant` model. `chat.ts`
   also has the entry points outside the chat (`ask` from intents and notification replies, `widgetAction`,
   `runSchedule`).
-  pi-durable, pi-ai, pi-schema (tool schemas), pi-mcp and chord stay pinned to the **same exact version** (1.5.0).
-  `build.ts` stubs pi-mcp's stdio transport and OAuth callback server, gives its SSE reader a local `Buffer.byteLength`,
+  pi-durable, pi-ai, pi-schema (tool schemas), pi-mcp and chord stay pinned to the **same exact version** (1.7.0).
+  `build.ts` stubs pi-mcp's stdio transport and OAuth callback server, gives its SSE reader a local `Buffer.byteLength`, resolves its `node:crypto` to a local `createHash`,
   and gives its OAuth flow and provider a local `Buffer` and SHA-256 `crypto.subtle.digest` (`src/host/pi-mcp-shims.ts`);
   never add a global `Buffer` (the provider SDKs would take their Node paths).
 - `scripts/`: simulator and device drivers.
