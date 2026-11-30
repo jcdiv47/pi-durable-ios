@@ -154,9 +154,13 @@ final class WeatherTools: Sendable {
     /// A named place first, then coordinates, then the iPhone's location (which asks for permission on first use).
     private func resolve(_ args: Arguments) async throws -> Place {
         if let text = args.place?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            if let city = WeatherCities.find(text) {
+                return Place(location: CLLocation(latitude: city.latitude, longitude: city.longitude),
+                             name: city.name, city: city.label, timeZone: city.timeZone)
+            }
             guard let request = MKGeocodingRequest(addressString: text),
                   let item = try? await request.mapItems.first
-            else { throw AppleToolError("No place found for \"\(text)\". Try a city name, or give coordinates.") }
+            else { throw AppleToolError("No place found for \"\(text)\". Try a city and country, or give coordinates.") }
             return Place(location: item.location, name: item.name, city: item.addressRepresentations?.cityWithContext, timeZone: item.timeZone ?? .current)
         }
         if let latitude = args.latitude, let longitude = args.longitude {

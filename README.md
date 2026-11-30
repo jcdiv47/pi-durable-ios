@@ -23,3 +23,9 @@ xcodegen generate                                        # then open PiDurable.x
 ## License
 
 [MIT](LICENSE)
+
+The bundled weather city index is adapted from [GeoNames](https://www.geonames.org/export/) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It includes city names, English alternate names,
+coordinates, regions and time zones, ordered by population. To regenerate it, download `cities5000.zip`,
+`alternateNamesV2.zip` and `admin1CodesASCII.txt` from the [GeoNames dump](https://download.geonames.org/export/dump/)
+into one directory and run `python3 scripts/build-weather-cities.py <directory>`.
