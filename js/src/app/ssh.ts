@@ -162,7 +162,12 @@ const sshSection = section("ssh", () => {
 	].join("\n");
 });
 
-export const SshTools = defineExtension({ name: "ssh", sections: [sshSection], tools: [sshExec, sshJob] });
+export const SshTools = defineExtension({
+	name: "ssh",
+	namespace: { name: "ssh", description: "Commands on the user's SSH hosts." },
+	sections: [sshSection],
+	tools: [sshExec, sshJob],
+});
 
 /** Tool names with what they do, for the approval settings screen. */
 export const sshToolInfo = SshTools.tools!.map((tool) => ({ name: tool.name, description: tool.description }));

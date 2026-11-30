@@ -336,6 +336,9 @@ const MAX_INSTRUCTIONS_CHARS = 2_000;
 /** The tool names the `mcp` section lists per server, so the model knows what `tool_search` can load. */
 const MAX_LISTED_NAMES_CHARS = 1_500;
 
+/** Code Mode's namespace for the servers' tools (`tools.mcp__<server>__<tool>` in a script). */
+const mcpToolNamespace = { name: "mcp", description: "Tools of the user's MCP servers, named mcp__<server>__<tool>." };
+
 /** `text` cut to `max` characters at a paragraph, line or sentence end when one is in its second half. */
 export function shorten(text: string, max: number): string {
 	const trimmed = text.trim();
@@ -414,7 +417,7 @@ export class McpHost {
 	readonly #statuses = new Map<string, McpStatus>();
 	/** Tool name → its server and MCP name, for Settings. */
 	#tools = new Map<string, { server: McpServerConfig; tool: McpToolDefinition }>();
-	#extension: Extension = defineExtension({ name: "mcp" });
+	#extension: Extension = defineExtension({ name: "mcp", namespace: mcpToolNamespace });
 
 	constructor(
 		/** Installs the rebuilt extension (`registry.install`); set once the registry exists. */
@@ -641,7 +644,7 @@ export class McpHost {
 			return lines.join("\n");
 		});
 		if (tools.length > 0) tools.push(createToolSearchTool() as ToolRegistration);
-		this.#extension = defineExtension({ name: "mcp", sections: [mcpSection], tools });
+		this.#extension = defineExtension({ name: "mcp", namespace: mcpToolNamespace, sections: [mcpSection], tools });
 		this.install(this.#extension);
 	}
 

@@ -5,7 +5,7 @@
 // Every run's input has the request ID `schedule-<task>-<run>`, so a run a crash interrupts is found again,
 // not submitted twice.
 
-import type { JsonValue } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord/json";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import { AssistantEntry, defineDoc, defineExtension, defineTask, defineTool, type EntryRecord, section } from "@earendil-works/pi-durable";
 import { hostCall } from "../host/hostcall.ts";

@@ -2,7 +2,7 @@
 // entries; `ConversationTranscript` keeps every entry a client got, and `complete` pages in the rest, so the chat's
 // frames keep their contract: the first frame holds the whole transcript, later ones append.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { type Conversation, ConversationTranscript, type EntryRecord, type TranscriptView } from "@earendil-works/pi-durable";
 
 /** Entries per page when loading earlier history or filling a gap. */

@@ -26,7 +26,8 @@ const targets = [
 // that one module gets its own.
 // Its OAuth: the loopback callback server needs Node's http (the app's sign-in page redirects to the app instead), so it
 // is a stub too; the flow and provider modules use `Buffer` and `crypto.subtle.digest`, and get them from
-// `src/host/pi-mcp-shims.ts`, not as globals.
+// `src/host/pi-mcp-shims.ts`, not as globals. Its tool names and OAuth client settings hash with Node's
+// `crypto.createHash`: `node:crypto` from pi-mcp resolves to the same shims.
 const piMcpShims = join(import.meta.dir, "src/host/pi-mcp-shims.ts");
 const piMcpStubs: Record<string, string> = {
 	"pi-mcp-stdio":
@@ -41,9 +42,12 @@ const piMcp: esbuild.Plugin = {
 			/[\\/]@earendil-works[\\/]pi-mcp[\\/]dist[\\/]index\.js$/.test(args.importer) ? { path: "pi-mcp-stdio", namespace: "pi-mcp-stub" } : undefined,
 		);
 		build.onResolve({ filter: /^\.\/callback\.js$/ }, (args) =>
-			/[\\/]@earendil-works[\\/]pi-mcp[\\/]dist[\\/]oauth[\\/]index\.js$/.test(args.importer)
+			/[\\/]@earendil-works[\\/]pi-mcp[\\/]dist[\\/]oauth[\\/][^\\/]+\.js$/.test(args.importer)
 				? { path: "pi-mcp-oauth-callback", namespace: "pi-mcp-stub" }
 				: undefined,
+		);
+		build.onResolve({ filter: /^node:crypto$/ }, (args) =>
+			/[\\/]@earendil-works[\\/]pi-mcp[\\/]dist[\\/]/.test(args.importer) ? { path: piMcpShims } : undefined,
 		);
 		build.onLoad({ filter: /.*/, namespace: "pi-mcp-stub" }, (args) => ({ contents: piMcpStubs[args.path], loader: "js" }));
 		build.onLoad({ filter: /[\\/]@earendil-works[\\/]pi-mcp[\\/]dist[\\/]oauth[\\/](flow|provider)\.js$/ }, async (args) => {

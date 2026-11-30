@@ -1,5 +1,5 @@
-// What pi-mcp's OAuth modules take from Node and WebCrypto, given to those modules only (`build.ts` imports this into
-// `oauth/flow.js` and `oauth/provider.js`). A global `Buffer` would send the provider SDKs down their Node paths, and a
+// What pi-mcp takes from Node and WebCrypto, given to its modules only (`build.ts` imports this into `oauth/flow.js` and
+// `oauth/provider.js`, and resolves pi-mcp's `node:crypto` here). A global `Buffer` would send the provider SDKs down their Node paths, and a
 // global `crypto.subtle` with one algorithm would look like WebCrypto to code that needs more of it.
 
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -25,6 +25,10 @@ class BytesBuffer {
 		if (typeof value === "string") return new BytesBuffer(new TextEncoder().encode(value));
 		if (value instanceof ArrayBuffer) return new BytesBuffer(new Uint8Array(value));
 		return new BytesBuffer(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+	}
+
+	subarray(start?: number, end?: number): BytesBuffer {
+		return new BytesBuffer(this.bytes.subarray(start, end));
 	}
 
 	toString(encoding: "hex" | "base64" | "base64url"): string {
@@ -114,3 +118,26 @@ export const crypto = {
 		},
 	},
 };
+
+/** Node's `createHash`, as pi-mcp uses it: SHA-256 of UTF-8 text, digested to hex or to a `Buffer`. */
+export function createHash(algorithm: string) {
+	if (algorithm.toLowerCase() !== "sha256") throw new Error(`crypto shim: unsupported hash ${algorithm}`);
+	const parts: Uint8Array[] = [];
+	const hash = {
+		update(data: string | Uint8Array) {
+			parts.push(typeof data === "string" ? new TextEncoder().encode(data) : data);
+			return hash;
+		},
+		digest(encoding?: "hex" | "base64" | "base64url") {
+			const all = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+			let offset = 0;
+			for (const part of parts) {
+				all.set(part, offset);
+				offset += part.length;
+			}
+			const digest = Buffer.from(sha256(all));
+			return encoding === undefined ? digest : digest.toString(encoding);
+		},
+	};
+	return hash;
+}
