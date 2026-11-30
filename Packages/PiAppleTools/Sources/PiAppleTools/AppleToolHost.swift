@@ -48,7 +48,7 @@ public final class AppleToolHost: Sendable {
         case "music.search": result = try await music.search(decode(data))
         case "music.play": result = try await music.play(decode(data))
         case "music.control": result = try await music.control(decode(data))
-        case "music.status": result = await music.status()
+        case "music.status": result = try await music.status()
         #endif
         default: throw AppleToolError("No Apple tool handler named \(name)")
         }

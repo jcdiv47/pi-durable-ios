@@ -80,7 +80,8 @@ final class MusicTools: Sendable {
             request.limit = limit
             let response = try await request.response()
             add(&result, .catalog, songs: response.songs, albums: response.albums, artists: response.artists, playlists: response.playlists, kinds: kinds)
-            if await !Self.canPlayCatalog() {
+            // A failed lookup is not "no subscription": the matches stand without the note.
+            if (try? await MusicSubscription.current.canPlayCatalogContent) == false {
                 result["note"] = "The user has no Apple Music subscription, so catalog items cannot be played; search the library (library: true) to find music to play."
             }
         }
@@ -90,7 +91,7 @@ final class MusicTools: Sendable {
     func play(_ args: PlayArguments) async throws -> [String: Any] {
         try await authorize()
         let ref = try MusicItemRef(args.id)
-        if ref.source == .catalog, await !Self.canPlayCatalog() {
+        if ref.source == .catalog, try await !MusicSubscription.current.canPlayCatalogContent {
             throw AppleToolError("Playing from the Apple Music catalog needs an Apple Music subscription. Search the library (library: true) instead.")
         }
         let player = SystemMusicPlayer.shared
@@ -124,12 +125,12 @@ final class MusicTools: Sendable {
 
     /// Pause, resume and skip. Pausing what is already paused, or resuming what plays, changes nothing.
     func control(_ args: ControlArguments) async throws -> [String: Any] {
+        try await authorize()
         let player = SystemMusicPlayer.shared
         switch args.action {
         case "pause": player.pause()
         case "resume":
             guard player.queue.currentEntry != nil else { throw AppleToolError("Nothing is queued in Music. Find something with music_search and play it with music_play.") }
-            try await authorize()
             try await player.play()
         case "next": try await player.skipToNextEntry()
         case "previous": try await player.skipToPreviousEntry()
@@ -139,8 +140,9 @@ final class MusicTools: Sendable {
         return ["nowPlaying": await nowPlaying()]
     }
 
-    func status() async -> [String: Any] {
-        ["nowPlaying": await nowPlaying()]
+    func status() async throws -> [String: Any] {
+        try await authorize()
+        return ["nowPlaying": await nowPlaying()]
     }
 
     // MARK: Permission
@@ -156,10 +158,6 @@ final class MusicTools: Sendable {
         if await MusicAuthorization.request() != .authorized {
             throw AppleToolError("The user did not allow Pi to use Apple Music.")
         }
-    }
-
-    private static func canPlayCatalog() async -> Bool {
-        (try? await MusicSubscription.current.canPlayCatalogContent) ?? false
     }
 
     // MARK: Items
