@@ -84,9 +84,13 @@ JavaScriptCore runtime.
   (`JSRuntime.Options.hostCall`), `AppleIntelligence` (Foundation Models as an OpenAI-compatible endpoint on
   `apple-intelligence.pi.local`, plus titles and summaries) and `SkillLibrary`
   (SKILL.md checks, import, and the `skills.*` host calls that read inside a skill's folder).
-- `Packages/PiAppleTools`: EventKit, HealthKit, CoreLocation and AlarmKit (`AlarmTools`) handlers behind the JS Apple tools
-  (`AppleToolHost`), and photo search (`Photos/`: `CLIPTokenizer`, `ClipEncoder` over MobileCLIP's Core ML encoders,
-  `PhotoVectors`, `PhotoIndex`, `ClipModelDownload`). The app's `PhotosCard` draws the
+- `Packages/PiAppleTools`: EventKit, HealthKit, CoreLocation, AlarmKit (`AlarmTools`) and WeatherKit (`WeatherTools`) handlers
+  behind the JS Apple tools (`AppleToolHost`), and photo search (`Photos/`: `CLIPTokenizer`, `ClipEncoder` over MobileCLIP's Core ML encoders,
+  `PhotoVectors`, `PhotoIndex`, `ClipModelDownload`). `weather_current` and `weather_forecast` take a place
+  name (MapKit geocoding), coordinates or the iPhone's location; WeatherKit calls count against the team's monthly quota, so
+  answers are cached for 10 minutes by place (`WeatherCache`), and the App ID needs WeatherKit under App Services in the
+  developer portal as well as the entitlement. The app's `WeatherCard` draws them, always with Apple Weather's mark and
+  data sources link (WeatherKit's terms). The app's `PhotosCard` draws the
   matches and Settings › Photo Search (`PhotoSearchSettingsView`) shows the index.
 - `Packages/PiSSH`: SSH over Citadel, the app's only third-party package:
   hosts and secrets (`SSHHost`, `SSHSecret`), Ed25519 keys and fingerprints (`SSHKeys`), the job scripts

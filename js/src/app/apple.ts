@@ -4,7 +4,7 @@
 // reminders_complete sets a state, so running it twice is the same as once. alarms_set derives the alarm's ID from the
 // task's ID, and alarms_cancel succeeds when the alarm is already gone.
 
-import { arr, bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, int, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
 import { hostCall } from "../host/hostcall.ts";
 
@@ -150,6 +150,40 @@ const locationCurrent = defineTool({
 	execute: async (args, _api, context) => json(await hostCall("location.current", args, context.abortSignal)),
 });
 
+// Where the weather is for: a place name, coordinates, or (with neither) the iPhone's location.
+const weatherPlace = {
+	place: opt(str({ description: "A city, address or landmark, e.g. \"Kyoto\" or \"Union Square, San Francisco\"" })),
+	latitude: opt(num()),
+	longitude: opt(num()),
+};
+
+const weatherCurrent = defineTool({
+	name: "weather_current",
+	description:
+		"Current conditions from Apple Weather: temperature, feels-like, condition, wind, humidity, UV, today's high and low, " +
+		"and any active weather alerts. Give a place name or coordinates; with neither, uses the iPhone's location " +
+		"(the first call asks for permission). Numbers are in the units the result's `units` names. The user sees it as a weather card.",
+	parameters: obj(weatherPlace),
+	replay: "safe",
+	execute: async (args, _api, context) => json(await hostCall("weather.current", args, context.abortSignal)),
+});
+
+const weatherForecast = defineTool({
+	name: "weather_forecast",
+	description:
+		"Forecast from Apple Weather: hour by hour from now, and day by day from today, with condition, temperatures and " +
+		"chance of precipitation (percent). Use it for questions like \"will it rain this afternoon\" or \"what's the weekend like\". " +
+		"Give a place name or coordinates; with neither, uses the iPhone's location. Times are the place's local time. " +
+		"The user sees it as a weather card.",
+	parameters: obj({
+		...weatherPlace,
+		hours: opt(int({ description: "Hours of hourly forecast from now (default 12, at most 48, 0 for none)" })),
+		days: opt(int({ description: "Days of daily forecast from today (default 5, at most 10, 0 for none)" })),
+	}),
+	replay: "safe",
+	execute: async (args, _api, context) => json(await hostCall("weather.forecast", args, context.abortSignal)),
+});
+
 const photosSearch = defineTool({
 	name: "photos_search",
 	description:
@@ -233,7 +267,7 @@ const contextSection = section("context", () => {
 	return [
 		"You are Pi, a personal assistant running on the user's iPhone.",
 		`Today is ${weekday}, ${local.slice(0, 10)}. Time zone: ${timeZone}.`,
-		"Use the Apple tools to read the user's calendar, reminders and health data and to find photos when it helps, and to add events, reminders and alarms when asked. Call current_time when the exact time matters.",
+		"Use the Apple tools to read the user's calendar, reminders and health data, to check the weather and to find photos when it helps, and to add events, reminders and alarms when asked. Call current_time when the exact time matters.",
 		"Keep answers short; they are read on a phone.",
 	].join("\n");
 });
@@ -241,7 +275,7 @@ const contextSection = section("context", () => {
 export const AppleTools = defineExtension({
 	name: "apple",
 	sections: [contextSection],
-	tools: [currentTime, locationCurrent, photosSearch, calendarQuery, remindersQuery, calendarCreateEvent, remindersCreate, remindersLists, remindersUpdate, remindersComplete, alarmsSet, alarmsList, alarmsCancel, healthQuery],
+	tools: [currentTime, locationCurrent, weatherCurrent, weatherForecast, photosSearch, calendarQuery, remindersQuery, calendarCreateEvent, remindersCreate, remindersLists, remindersUpdate, remindersComplete, alarmsSet, alarmsList, alarmsCancel, healthQuery],
 });
 
 /** Tool names with what they do, for the approval settings screen. */
