@@ -184,6 +184,58 @@ const weatherForecast = defineTool({
 	execute: async (args, _api, context) => json(await hostCall("weather.forecast", args, context.abortSignal)),
 });
 
+// Apple Music: search the catalog or the user's library, and play and control the Music app. music_play and
+// music_control are not replay-safe: after a crash, playing or skipping again could restart or skip what the user is
+// listening to, so an interrupted call comes back as interrupted and the model checks music_now_playing.
+const musicSearch = defineTool({
+	name: "music_search",
+	description:
+		"Search Apple Music for songs, albums, artists and playlists, or with library: true the user's own library. " +
+		"Returns each match's id (for music_play), title, artist and more. Playing from the catalog needs an Apple Music " +
+		"subscription; the result says when the user has none. The first call asks for Apple Music access. The user sees the matches as a card.",
+	parameters: obj({
+		query: str({ description: "What to look for, e.g. \"OK Computer\", \"Bonobo\" or \"lofi study\"" }),
+		types: opt(
+			arr(union([lit("songs"), lit("albums"), lit("artists"), lit("playlists")]), { description: "Kinds to search (default all four)" }),
+		),
+		library: opt(bool({ description: "Search the user's library instead of the Apple Music catalog" })),
+		limit: opt(int({ description: "Matches per kind (default 5, at most 25)" })),
+	}),
+	replay: "safe",
+	execute: async (args, _api, context) => json(await hostCall("music.search", args, context.abortSignal)),
+});
+
+const musicPlay = defineTool({
+	name: "music_play",
+	description:
+		"Play a song, album, playlist or artist (their top songs) in the Music app, replacing what was queued. Takes an id from music_search. " +
+		"Music keeps playing when Pi is closed, and shows in Control Center and on the Lock Screen.",
+	parameters: obj({
+		id: str({ description: "An id from music_search" }),
+		shuffle: opt(bool({ description: "Shuffle the songs (default false)" })),
+	}),
+	execute: async (args, _api, context) => json(await hostCall("music.play", args, context.abortSignal)),
+});
+
+const musicControl = defineTool({
+	name: "music_control",
+	description:
+		"Control the Music app: pause, resume what was paused, skip to the next or previous song, or restart the current one. " +
+		"Returns what plays now. To play something new, use music_search and music_play.",
+	parameters: obj({
+		action: union([lit("pause"), lit("resume"), lit("next"), lit("previous"), lit("restart")]),
+	}),
+	execute: async (args, _api, context) => json(await hostCall("music.control", args, context.abortSignal)),
+});
+
+const musicNowPlaying = defineTool({
+	name: "music_now_playing",
+	description: "What the Music app is playing now: the song, artist and album, and whether it is playing or paused.",
+	parameters: obj({}),
+	replay: "safe",
+	execute: async (args, _api, context) => json(await hostCall("music.status", args, context.abortSignal)),
+});
+
 const photosSearch = defineTool({
 	name: "photos_search",
 	description:
@@ -267,7 +319,7 @@ const contextSection = section("context", () => {
 	return [
 		"You are Pi, a personal assistant running on the user's iPhone.",
 		`Today is ${weekday}, ${local.slice(0, 10)}. Time zone: ${timeZone}.`,
-		"Use the Apple tools to read the user's calendar, reminders and health data, to check the weather and to find photos when it helps, and to add events, reminders and alarms when asked. Call current_time when the exact time matters.",
+		"Use the Apple tools to read the user's calendar, reminders and health data, to check the weather and to find photos when it helps, to add events, reminders and alarms when asked, and to find and play music in the Music app. Call current_time when the exact time matters.",
 		"Keep answers short; they are read on a phone.",
 	].join("\n");
 });
@@ -275,7 +327,7 @@ const contextSection = section("context", () => {
 export const AppleTools = defineExtension({
 	name: "apple",
 	sections: [contextSection],
-	tools: [currentTime, locationCurrent, weatherCurrent, weatherForecast, photosSearch, calendarQuery, remindersQuery, calendarCreateEvent, remindersCreate, remindersLists, remindersUpdate, remindersComplete, alarmsSet, alarmsList, alarmsCancel, healthQuery],
+	tools: [currentTime, locationCurrent, weatherCurrent, weatherForecast, musicSearch, musicPlay, musicControl, musicNowPlaying, photosSearch, calendarQuery, remindersQuery, calendarCreateEvent, remindersCreate, remindersLists, remindersUpdate, remindersComplete, alarmsSet, alarmsList, alarmsCancel, healthQuery],
 });
 
 /** Tool names with what they do, for the approval settings screen. */
