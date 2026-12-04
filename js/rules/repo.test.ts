@@ -159,6 +159,13 @@ describe("host calls", () => {
 		fail("Pass idempotencyKey: `task-${api.taskId}` and make the Swift handler find the earlier write, or drop replay: \"safe\"", bad);
 	});
 
+	test("every tool that asks by default has a ToolTitles entry (the approval sheet leads with words)", () => {
+		const policies = read("js/src/app/approvals.ts").split("export const defaultPolicies")[1]!.split("};")[0]!;
+		const asking = [...policies.matchAll(/^\s*(\w+): "ask"/gm)].map((m) => m[1]!);
+		const titles = read("App/Sources/Chat/ToolTitles.swift");
+		fail("Add a case to ToolTitles.title(for:) in App/Sources/Chat/ToolTitles.swift", asking.filter((t) => !titles.includes(`case "${t}"`)));
+	});
+
 	test("tools reach the network only through serviceFetch", () => {
 		const allowed = new Set(["js/src/app/services.ts", "js/src/app/network.ts", "js/src/app/catalog.ts"]);
 		const direct = hits(files("js/src/app", ".ts").filter((p) => !allowed.has(p)), /(^|[^\w.])fetch\(/);
