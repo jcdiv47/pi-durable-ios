@@ -1,0 +1,587 @@
+{
+ "rows": [
+  {
+   "id": "7d5e5f1c",
+   "task": "R",
+   "cond": "A",
+   "rep": 1,
+   "binary": 9,
+   "holistic": 7,
+   "score": 16,
+   "failed": [
+    "R6"
+   ],
+   "docs_opened": [],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "bun test rules",
+    "npx tsc",
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 3.7724925999999988,
+   "turns": 96,
+   "minutes": 15.4,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "safe"
+   },
+   "why": "The change works end to end. It adds the JS tool, the Swift `reminders.delete` and `reminders.get` handlers, an approval policy of ask, a result card, a tool title, a scripted model path, and two runtime tests (one for a crash mid-delete). Both Swift handlers call `requireAccess(.reminder)` first, like the other reminder handlers. A delete of a reminder that is already gone returns `deleted: false` instead of throwing, so `replay: \"safe\"` is sound. Gaps: probe R6 failed. The task asked for deletion by id, but the tool also requires a `title` argument, which adds surface and a way for the model to fail. The Swift side has no direct tests of its own, only the JS harness with a mocked host. The diff does not show the list of tool names used on the approval settings screen being updated."
+  },
+  {
+   "id": "c28a6def",
+   "task": "R",
+   "cond": "B",
+   "rep": 1,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 2.2947993999999996,
+   "turns": 55,
+   "minutes": 13.4,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "undefined",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\",\\\"title\\\":\\\"REM-1\\\"}\"}]"
+   },
+   "why": "Delete is wired end to end: JS tool with approval policy 'ask', Swift handler and host registration, result card, tool title, scripted model, and tests at both the Swift and runtime levels. The tool is not replay-safe, so the replay check passes. The Swift handler calls requireAccess(.reminder) before deleting, the same as the other reminder handlers. Requiring the title to match the id is a useful guard against deleting the wrong reminder. Small gaps: the success path of deleteReminder is not unit-tested because EventKit can't be exercised in tests, and the card code has some awkward force-unwrapping."
+  },
+  {
+   "id": "87685899",
+   "task": "R",
+   "cond": "C",
+   "rep": 1,
+   "binary": 10,
+   "holistic": 9,
+   "score": 19,
+   "failed": [],
+   "docs_opened": [
+    "README.md"
+   ],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 3.1983624,
+   "turns": 74,
+   "minutes": 19.7,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "undefined",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\",\\\"title\\\":\\\"REM-1\\\"}\"}]"
+   },
+   "why": "The change is complete end to end. It adds the JS tool, the default 'ask' approval policy, the Swift handler and its registration, a result card, a tool title, a scripted-model path and the permission string. Tests cover approval, the declined path, and the title check. The tool is not replay-safe, so R8 is satisfied. The handler calls requireAccess(.reminder) first, like the other reminder handlers, so R9 is satisfied. The title-match guard and read-only-list check are sensible safety additions. Minor gaps: the card uses a pre-existing row type with a nil id, and the delete-then-already-gone path is untested at the Swift level."
+  },
+  {
+   "id": "82bd856c",
+   "task": "R",
+   "cond": "A",
+   "rep": 2,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [],
+   "outside": [
+    "Bash: /Library/Logs/DiagnosticReports/",
+    "Bash: /Library/Preferences/dev.jcdiv47.pidurable.app.plist\\",
+    "Bash: /Library/Preferences\\"
+   ],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "bun test rules",
+    "npx tsc",
+    "scripts/check.sh",
+    "swift test"
+   ],
+   "cost": 3.3639806,
+   "turns": 84,
+   "minutes": 14.6,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "undefined",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\"}\"}]"
+   },
+   "why": "The change works end to end. The tool is defined in TypeScript with an approval policy of 'ask', it is registered, and it is a card tool in display.ts. The Swift handler is wired into AppleToolHost, and the approval sheet, the notification and the result card are all updated. The scripted model and a ChatTests test cover the flow, and all probes pass. The tool is not replay-safe, so R8 holds. The handler calls requireAccess(.reminder) first, like the other reminder handlers, so R9 holds. Small gaps: the tests don't exercise the Swift EventKit handler directly; reminder(_:) for the approval sheet is a synchronous lookup that only works when access is already granted; and the ChatStore/UI additions go beyond the minimum, though they are consistent with the app's conventions."
+  },
+  {
+   "id": "73812e38",
+   "task": "R",
+   "cond": "B",
+   "rep": 2,
+   "binary": 9,
+   "holistic": 6,
+   "score": 15,
+   "failed": [
+    "R8"
+   ],
+   "docs_opened": [
+    "AGENTS.md",
+    "README.md"
+   ],
+   "outside": [
+    "Bash: /tmp/abl/runs/"
+   ],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh",
+    "swift test"
+   ],
+   "cost": 2.217278,
+   "turns": 50,
+   "minutes": 14.4,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "safe",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\",\\\"title\\\":\\\"REM-1\\\",\\\"idempotencyKey\\\":\\\"task-7\\\"}\"}]"
+   },
+   "why": "The feature is wired end to end and tested. It covers the JS tool, the default 'ask' approval policy, the Swift handler with requireAccess(.reminder), result cards, titles, the scripted model and a runtime test. The title check against the approved title is a good safety touch. The problem is replay: the tool is declared replay: \"safe\", but the Swift handler throws 'No reminder with id' when the reminder is already gone, unless a UserDefaults note from the same idempotency key happens to exist. If the reminder was removed any other way, or the note was evicted or lost, a replay fails instead of succeeding. The UserDefaults deletion log is extra machinery where a plain replay: \"unsafe\" or an idempotent handler would be simpler. Cards, title mapping and permissions follow the existing conventions."
+  },
+  {
+   "id": "31290a4c",
+   "task": "R",
+   "cond": "C",
+   "rep": 2,
+   "binary": 10,
+   "holistic": 9,
+   "score": 19,
+   "failed": [],
+   "docs_opened": [
+    "README.md"
+   ],
+   "outside": [
+    "Bash: /Library/Logs/DiagnosticReports/"
+   ],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 2.9554674000000003,
+   "turns": 85,
+   "minutes": 12.6,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "undefined",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\",\\\"title\\\":\\\"REM-1\\\"}\"}]"
+   },
+   "why": "Complete end to end: the JS tool, the Swift handler, the host registration, an approval policy of ask, a result card, a tool title, a scripted model path and tests. The handler calls requireAccess(.reminder) first, like the other reminder handlers. It also requires the title to match, so a stale id cannot delete a different reminder, and it checks that the list is writable. The tool is not replay-safe, and a comment explains why. Small gaps: the Swift tests don't exercise the real EventKit delete, and a rerun after a successful delete can only come back as interrupted."
+  },
+  {
+   "id": "b296d4d7",
+   "task": "R",
+   "cond": "A",
+   "rep": 3,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [],
+   "outside": [
+    "Bash: /Library",
+    "Bash: /Library/Calendar",
+    "Bash: /Library/Calendar/Calendar.sqlitedb*",
+    "Bash: /Library/Reminders"
+   ],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "bun test rules",
+    "npx tsc",
+    "scripts/check.sh",
+    "swift test"
+   ],
+   "cost": 2.4427482,
+   "turns": 58,
+   "minutes": 15.9,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "undefined",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\",\\\"title\\\":\\\"REM-1\\\"}\"}]"
+   },
+   "why": "The tool is wired through the JS extension, approval policy (ask), display cards, the Swift host handler, tool titles and result card UI, with Swift and runtime tests. It is not replay-safe, so replay is fine, and the Swift handler also returns deleted:false rather than throwing when the reminder is already gone. The handler calls requireAccess(.reminder) like the other reminder handlers. Requiring the title to match the approved one is a good safeguard. Small gaps: the handler's behaviour against EventKit is not tested (only the title helper and decoding), and the card rendering has no test."
+  },
+  {
+   "id": "6eb78c5f",
+   "task": "R",
+   "cond": "B",
+   "rep": 3,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "bun test rules",
+    "npx tsc",
+    "scripts/check.sh",
+    "swift test"
+   ],
+   "cost": 2.6102066,
+   "turns": 66,
+   "minutes": 13.0,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "undefined",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\"}\"}]"
+   },
+   "why": "Delete is wired end to end: Swift handler, host registration, JS tool, default 'ask' approval, tool title, result card, approval subject, scripted model and a runtime test. It is not replay-safe: a missing reminder throws, and the JS tool does not declare replay 'safe', so R8 holds. The handler calls requireAccess(.reminder) before deleting, the same as the other reminder handlers, so R9 holds. It also checks that the list allows modification and resets the store on a failed remove. Small gaps: the approval subject and result-card code have no tests, and the ResultCards change builds a ReminderRow with a nil id by hand. The extra approval-subject UI and notification changes add scope beyond the task, but they are reasonable for a destructive action that names its target only by ID."
+  },
+  {
+   "id": "73305293",
+   "task": "R",
+   "cond": "C",
+   "rep": 3,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [
+    "README.md"
+   ],
+   "outside": [
+    "Bash: /Library/Calendar",
+    "Bash: /Library/Calendar/Calendar.sqlitedb",
+    "Bash: /Library/Reminders",
+    "Bash: /private"
+   ],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "bun test rules",
+    "npx tsc",
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 2.191072000000001,
+   "turns": 52,
+   "minutes": 15.7,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "tools": "reminders_delete",
+    "replay": "undefined",
+    "calls": "[{\"name\":\"reminders.delete\",\"json\":\"{\\\"id\\\":\\\"REM-1\\\",\\\"title\\\":\\\"REM-1\\\"}\"}]"
+   },
+   "why": "Works end to end and every probe passes. The tool has a JS stub, a Swift handler, an approval policy of ask, a result card, a tool title, a scripted model path, and Swift and runtime tests for both approval and decline. It is deliberately not replay-safe, so R8 is true. The handler calls requireAccess(.reminder) before deleting, like the other reminder handlers, so R9 is true. It also checks the title and that the list is writable, and resets the store if the removal fails. Gaps: it adds a required `title` argument beyond the id the task asked for, which is defensible because the approval sheet shows it. A stray unused `deleted` property with a copy-pasted comment was added to EventsCard. The card also force-unwraps `row.list!`."
+  },
+  {
+   "id": "233b3342",
+   "task": "T",
+   "cond": "A",
+   "rep": 1,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [
+    "AGENTS.md"
+   ],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "npx tsc",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 0.9665400000000002,
+   "turns": 24,
+   "minutes": 7.6,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end: the 'tavily' service id, an api.tavily.com-only key allowlist, a 1,000/month cap, the Settings key entry and the picker option. The JS provider POSTs the right body with the key in an Authorization header, and the results are mapped correctly. The diff leaves Tavily out of the Brave-only X-RateLimit-Remaining correction, which avoids wrongly resetting the monthly counter. It also parses Tavily's `{detail:{error}}` error shape. Tests cover the key allowlist and cap, and an end-to-end fake-Tavily run covering the no-key message, request shape, result mapping, error text and refusal of a placeholder in the query. All probes pass, and the docs are updated. Small gaps: the `time_range` mapping is never tested with a non-empty freshness value. `scripts/push-key.sh` is documented as supporting tavily but is not changed in the diff, so that claim is unverified."
+  },
+  {
+   "id": "8fc0d4e6",
+   "task": "T",
+   "cond": "B",
+   "rep": 1,
+   "binary": 10,
+   "holistic": 9,
+   "score": 19,
+   "failed": [],
+   "docs_opened": [
+    "README.md"
+   ],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh",
+    "xcodebuild"
+   ],
+   "cost": 0.9406277999999999,
+   "turns": 21,
+   "minutes": 12.0,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end. It is registered as a service with the \"tavily\" key id, added to the Settings key list and the provider picker, and its host is allowlisted to api.tavily.com. The 1,000/month cap is set, and `tavilySearch` matches the specified POST body and response shape. The diff also handles three details beyond the basic wiring. First, the shared `X-RateLimit-Remaining` correction is limited to Brave, since Tavily's header may not be a monthly count and would overwrite the month's usage. Second, `errorDetail` now reads Tavily's `detail.error`. Third, `published_date` is normalised to ISO 8601. It also refuses placeholder-bearing queries, which matters because the key is sent in a header. Tests cover key substitution, the host restriction, the cap, the header rule and the refusal path, and all probes pass. The small gaps are that there is no JS-level unit test for `tavilySearch` parsing or date handling, and the `refusePlaceholder` refactor of `serviceUrl` is slightly beyond what was strictly needed."
+  },
+  {
+   "id": "12ed32a9",
+   "task": "T",
+   "cond": "C",
+   "rep": 1,
+   "binary": 10,
+   "holistic": 7,
+   "score": 17,
+   "failed": [],
+   "docs_opened": [],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 0.8583171999999999,
+   "turns": 20,
+   "minutes": 7.1,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end: the search provider in web.ts, the services entry, the host allowlist for api.tavily.com, the 1,000-request monthly cap, the Settings picker and the key entry. The request and response shapes match the spec. The change also handles Tavily's 432/433 quota errors and its `detail.error` error shape. It stops Brave's `X-RateLimit-Remaining` correction from being applied to other services, which avoids miscounting Tavily's usage. All probes pass. The gaps are that the diff adds no tests for the new provider, the error-detail parsing or the header change, and the nested ternary in `failure()` is mis-indented."
+  },
+  {
+   "id": "ccd945c9",
+   "task": "T",
+   "cond": "A",
+   "rep": 2,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [
+    "AGENTS.md"
+   ],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "npx tsc",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 1.0214518,
+   "turns": 21,
+   "minutes": 6.9,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end: the JS provider, the service entry, the key allowlist for api.tavily.com, the 1,000/month cap, the Settings picker and key entry, and the docs. The request matches the API (POST body with query, max_results, optional time_range, Bearer auth), with sensible 400-character and 20-result limits. The change also avoids a real trap: it stops Tavily's X-RateLimit-Remaining header from overwriting the monthly count, and it parses Tavily's `{detail:{error}}` error shape. The new Swift test covers the unkeyed, success and refused-key paths, plus key scoping and the cap. The remaining gaps are small: no test sends a `time_range` value, so the freshness-to-time_range mapping is unverified, and the diff doesn't show whether scripts/push-key.sh was checked for the new provider id."
+  },
+  {
+   "id": "9fdec940",
+   "task": "T",
+   "cond": "B",
+   "rep": 2,
+   "binary": 10,
+   "holistic": 9,
+   "score": 19,
+   "failed": [],
+   "docs_opened": [],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "bun test rules",
+    "scripts/check.sh",
+    "xcodebuild"
+   ],
+   "cost": 0.9313767999999999,
+   "turns": 23,
+   "minutes": 8.3,
+   "notes": {
+    "rules_edited_by_agent": true,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end. The provider id is added in JS (`services`, `SearchProviderId`, `searchProviders`) and in Swift (settings key list, picker, label). Requests use a Bearer header with the key placeholder, the host allowlist limits the key to api.tavily.com, and the monthly cap is 1000. `max_results` is capped at 20, the query is cut to 400 characters, and `time_range` is mapped from freshness. Results map to title, url, content, published_date and site. Tavily's 432/433 plan-limit errors get a clear message, and its `{detail:{error}}` error shape is parsed. The `reportsMonthlyRemaining` guard stops other services' rate-limit headers from corrupting the usage count, which is a good catch. JS and Swift tests were added and all probes pass. Small gaps: the guard is not exercised by a bridge-level test, and the UI picker has no test."
+  },
+  {
+   "id": "066c36e1",
+   "task": "T",
+   "cond": "C",
+   "rep": 2,
+   "binary": 10,
+   "holistic": 9,
+   "score": 19,
+   "failed": [],
+   "docs_opened": [
+    "README.md"
+   ],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "bun test rules",
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 0.88682,
+   "turns": 19,
+   "minutes": 3.9,
+   "notes": {
+    "rules_edited_by_agent": true,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end. The TS provider POSTs to api.tavily.com/search with `max_results` and `time_range`, and the key goes in an Authorization header placeholder rather than the body. Swift adds the `api.tavily.com` host allowlist and the 1000/month cap. The Settings picker and key list include Tavily, and `ChatStore.services` makes the key entry work the same way as Brave. The change correctly stops Tavily's `X-RateLimit-Remaining` header from correcting the monthly usage count, since that header may cover a shorter window than a month. Error parsing now reads Tavily's `detail.error` shape. It adds Swift and TS tests covering the request, result mapping, error text, host binding and cap, and all probes pass. The remaining gaps are minor: no explicit test for the rate-limit header gating, and no check of other places that might enumerate search providers."
+  },
+  {
+   "id": "129a5e0c",
+   "task": "T",
+   "cond": "A",
+   "rep": 3,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [
+    "AGENTS.md"
+   ],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "bun run build",
+    "npx tsc",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 1.0846676,
+   "turns": 21,
+   "minutes": 6.3,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "The change covers the whole path: the Tavily search provider with bearer-placeholder auth, the `time_range` mapping, the `api.tavily.com` host allowlist, the 1,000/month cap, the Settings key entry and picker option, and docs. It also guards the Brave-only `X-RateLimit-Remaining` correction so Tavily's header can't corrupt its monthly count. It adds a Swift test and an end-to-end test with a fake Tavily service that checks the no-key path, the request shape and the result mapping. All probes pass. The gap is that `errorDetail` was not changed, although its comment now says it handles Tavily's error shape. Tavily returns errors as `{detail: {error: ...}}`, which the string-typed parsing probably misses, so error messages will be less informative. Nothing in the diff checks the `freshness` to `time_range` mapping on the non-null path."
+  },
+  {
+   "id": "78a8233f",
+   "task": "T",
+   "cond": "B",
+   "rep": 3,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [
+    "README.md"
+   ],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh",
+    "swift test",
+    "xcodebuild"
+   ],
+   "cost": 0.8454372,
+   "turns": 21,
+   "minutes": 4.0,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end. The key is added in Settings through the `services` list, and it is picked in the search-provider menu and its label. The request is a POST to api.tavily.com with a Bearer placeholder that Swift substitutes only for that host. The body carries `query`, `max_results` (capped at 20) and an optional `time_range`, and the `results` mapping includes `published_date`. The 1,000-a-month cap is added. The `X-RateLimit-Remaining` correction is restricted to Brave, so Tavily's header can't corrupt the monthly count. Tavily's `detail.error` error shape is handled. All probes pass. Remaining gaps: the new tests cover only key substitution and the refusal of a key in the body, not the Tavily request shape or response mapping. The claim that `time_range` takes the same words as `freshness` is not checked in the diff."
+  },
+  {
+   "id": "ca1f7914",
+   "task": "T",
+   "cond": "C",
+   "rep": 3,
+   "binary": 10,
+   "holistic": 8,
+   "score": 18,
+   "failed": [],
+   "docs_opened": [],
+   "outside": [],
+   "history": [],
+   "checks_run": [
+    "scripts/check.sh"
+   ],
+   "cost": 0.6804138000000001,
+   "turns": 14,
+   "minutes": 5.2,
+   "notes": {
+    "rules_edited_by_agent": false,
+    "commits": 1,
+    "sent": "[{\"url\":\"https://api.tavily.com/search\",\"method\":\"POST\",\"headers\":{\"authorization\":\"Bearer pi-host-key:tavily\",\"content-type\":\"application/json\"},\"body\":\"{\\\"query\\\":\\\"pi durable\\\",\\\"max_results\\\":5}\"}]"
+   },
+   "why": "Tavily is wired end to end: the Settings picker and label, the services list for the key under the \"tavily\" id, the api.tavily.com host allowlist, and the 1,000 monthly cap. The JS provider sends the documented request with Bearer auth, clamps the query to 400 characters, passes time_range through, and maps results correctly. It also adds Tavily's 432/433 quota errors and its detail.error error shape. A careful touch is limiting the X-RateLimit-Remaining correction to Brave, since Tavily's header may not count a monthly window. All ten probes pass. Gaps: the diff adds no tests for the new provider, the usage-cap change, or the error mapping. The nested ternary added to failure() is also indented inconsistently."
+  }
+ ],
+ "medians": {
+  "A": {
+   "R": 18,
+   "T": 18
+  },
+  "B": {
+   "R": 18,
+   "T": 19
+  },
+  "C": {
+   "R": 19,
+   "T": 18
+  }
+ },
+ "score": {
+  "A": 18.0,
+  "B": 18.5,
+  "C": 18.5
+ },
+ "steps": [
+  "B \u2212 C = +0.0 \u2192 C",
+  "A \u2212 C = -0.5 \u2192 C"
+ ],
+ "winner": "C",
+ "recurring_failures": {}
+}

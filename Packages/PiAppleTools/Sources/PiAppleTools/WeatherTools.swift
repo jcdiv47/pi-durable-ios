@@ -82,6 +82,7 @@ import WeatherKit
 /// Apple Weather through WeatherKit: current conditions and forecasts for a named place, coordinates, or where the
 /// iPhone is. Every WeatherKit call counts against the developer team's monthly quota, so answers are cached for a few
 /// minutes (`WeatherCache`). Results carry Apple's attribution, which every place that shows the data must show.
+/// Besides the entitlement, the App ID needs WeatherKit under App Services in the developer portal.
 final class WeatherTools: Sendable {
     struct Arguments: Decodable {
         /// A place name or address to look up ("Kyoto", "Union Square, San Francisco").
