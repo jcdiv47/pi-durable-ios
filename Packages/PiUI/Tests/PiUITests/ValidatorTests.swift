@@ -10,7 +10,15 @@ struct ValidatorTests {
         (report.errors + report.warnings).map { "\($0.path): \($0.message)" }.joined(separator: "\n")
     }
 
-    @Test("Every fixture component validates in every family it supports", arguments: Catalog.components.map(\.name))
+    @Test("Every catalog component has a sample slot", arguments: Catalog.components.map(\.name))
+    func sampleSlot(_ name: String) {
+        #expect(
+            ComponentSamples.slot(name) != nil,
+            "Add a sample slot for \(name) to Sources/PiUI/Gallery/components.json (the gallery and the snapshot sheets draw it), then record its sheet: PI_RECORD_SNAPSHOTS=1 swift test --filter SnapshotTests"
+        )
+    }
+
+    @Test("Every fixture component validates in every family it supports", arguments: Catalog.components.map(\.name).filter { ComponentSamples.slot($0) != nil })
     func fixtureComponents(_ name: String) {
         let families = SurfaceFamily.widgetFamilies.filter { Catalog.component(name)!.families.contains($0) }
         let report = validator.validate(Fixtures.single(name, families: families))

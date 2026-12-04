@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Bundle and typecheck the JS that runs inside JSC. Linux: the cheap runner.
+  # Bundle and typecheck the JS that runs inside JSC, and check the repo rules (js/rules). Linux: the cheap runner.
   js:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -26,6 +26,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: npx tsc -p .
+      - run: bun test rules
 
   # The macOS jobs need Xcode 27 (AppleIntelligence.swift uses an iOS 27 / macOS 27 API), which is only on the
   # `xcode-27` preview image.
