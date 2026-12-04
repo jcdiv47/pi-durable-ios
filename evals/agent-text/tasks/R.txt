@@ -1,0 +1,1 @@
+Let Pi delete one of the user's reminders, by the id that reminders_query returns. It should work end to end in the app. Verify your work before you finish. Don't commit.
