@@ -109,6 +109,10 @@ function failure(service: Service, status: number, body: string): ServiceError {
  * the model when the request fails, including Swift's refusals (no key, monthly quota used up).
  */
 export async function serviceFetch(service: Service, url: string, init: RequestInit = {}, signal?: AbortSignal): Promise<Response> {
+	// Swift puts the key in place of a placeholder in a header or the URL query only; one in the body would go out as is.
+	if (typeof init.body === "string" && init.body.toLowerCase().includes("pi-host-key:")) {
+		throw new ServiceError(`${service.name}: the key goes in a header or the URL query, never the body.`);
+	}
 	for (let attempt = 0; ; attempt++) {
 		await slot(service, signal);
 		let response: Response;

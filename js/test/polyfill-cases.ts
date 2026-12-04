@@ -161,6 +161,46 @@ export function createPolyfillCases(t: StorageConformanceAssertions): Case[] {
 			},
 		},
 		{
+			name: "EventTarget dispatches Event and CustomEvent: once, stopImmediatePropagation, preventDefault, on<type>",
+			async run() {
+				const target = new EventTarget() as EventTarget & { onping?: (event: Event) => void };
+				const seen: string[] = [];
+				target.onping = () => seen.push("prop");
+				target.addEventListener("ping", (event) => seen.push(`a:${(event as CustomEvent<number>).detail}`), { once: true });
+				target.addEventListener("ping", (event) => (seen.push("b"), event.stopImmediatePropagation()));
+				target.addEventListener("ping", () => seen.push("never"));
+				t.ok(target.dispatchEvent(new CustomEvent("ping", { detail: 7 })), "not cancelled");
+				target.dispatchEvent(new CustomEvent("ping", { detail: 8 }));
+				t.deepEqual(seen, ["prop", "a:7", "b", "prop", "b"]);
+				const cancelable = new Event("go", { cancelable: true });
+				target.addEventListener("go", (event) => event.preventDefault());
+				t.strictEqual(target.dispatchEvent(cancelable), false);
+				t.ok(cancelable.defaultPrevented);
+			},
+		},
+		{
+			name: "TransformStream, WritableStream, queuing strategies and TextEncoderStream",
+			async run() {
+				const upper = new TransformStream<string, string>({ transform: (chunk, c) => c.enqueue(chunk.toUpperCase()) });
+				const written: string[] = [];
+				const sink = new WritableStream<string>({ write: (chunk) => void written.push(chunk) }, new CountQueuingStrategy({ highWaterMark: 2 }));
+				const source = new ReadableStream<string>({
+					start(c) {
+						c.enqueue("a");
+						c.enqueue("b");
+						c.close();
+					},
+				});
+				await source.pipeThrough(upper).pipeTo(sink);
+				t.deepEqual(written, ["A", "B"]);
+				t.strictEqual(new ByteLengthQueuingStrategy({ highWaterMark: 16 }).size(new Uint8Array(5)), 5);
+				const bytes: number[] = [];
+				const encoded = new Response("é").body!.pipeThrough(new TextDecoderStream()).pipeThrough(new TextEncoderStream());
+				for await (const chunk of encoded as unknown as AsyncIterable<Uint8Array>) bytes.push(...chunk);
+				t.deepEqual(bytes, [195, 169]);
+			},
+		},
+		{
 			name: "crypto.getRandomValues and randomUUID",
 			async run() {
 				const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -187,8 +227,12 @@ export function createPolyfillCases(t: StorageConformanceAssertions): Case[] {
 			},
 		},
 		{
-			name: "atob/btoa, performance.now and Intl",
+			name: "atob/btoa, performance.now, Intl, and console takes any value",
 			async run() {
+				const cyclic: Record<string, unknown> = {};
+				cyclic.self = cyclic;
+				for (const level of ["log", "info", "warn", "error", "debug"] as const) t.strictEqual(typeof console[level], "function");
+				console.debug("polyfill case", { a: [1, "two"] }, new Error("shown, not thrown"), cyclic, undefined, null, 1n);
 				t.strictEqual(btoa("hello"), "aGVsbG8=");
 				t.strictEqual(atob("aGVsbG8="), "hello");
 				const a = performance.now();

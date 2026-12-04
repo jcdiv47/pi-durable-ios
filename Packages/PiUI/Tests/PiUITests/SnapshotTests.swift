@@ -82,6 +82,11 @@ struct SnapshotTests {
         let png = try #require(SurfacePreview.pngData(image))
         let reference = Self.directory.appendingPathComponent("\(name).png")
         guard !Self.record, let expected = try? Data(contentsOf: reference) else {
+            // CI never records: a sheet that is missing there was not checked in.
+            if !Self.record, ProcessInfo.processInfo.environment["CI"] != nil {
+                Issue.record("\(name) has no reference sheet; record it locally (swift test --filter SnapshotTests) and check it in")
+                return
+            }
             try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
             try png.write(to: reference)
             return
@@ -90,7 +95,7 @@ struct SnapshotTests {
         if difference > 0.002 {
             let actual = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).actual.png")
             try png.write(to: actual)
-            Issue.record("\(name) differs from its reference in \(String(format: "%.2f", difference * 100))% of pixels; actual: \(actual.path)")
+            Issue.record("\(name) differs from its reference in \(String(format: "%.2f", difference * 100))% of pixels; actual: \(actual.path). If the change is intended, re-record with PI_RECORD_SNAPSHOTS=1 swift test --filter SnapshotTests and look at the changed sheets")
         }
     }
 

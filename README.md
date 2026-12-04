@@ -18,7 +18,7 @@ cd js && bun install && bun run build && npx tsc -p .   # bundle + typecheck
 xcodegen generate                                        # then open PiDurable.xcodeproj
 ```
 
-[AGENTS.md](AGENTS.md) has the layout, the tests and the rules the code follows.
+`scripts/check.sh` runs what CI runs; the rules the code follows are tests in [`js/rules/`](js/rules).
 
 ## License
 
