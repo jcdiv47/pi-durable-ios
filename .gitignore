@@ -45,3 +45,6 @@ Share/PiShare.entitlements
 
 # MobileCLIP weights and tokenizer (scripts/fetch-mobileclip.sh)
 App/Models/
+
+# CI-only XcodeGen spec (.github/workflows/testflight.yml)
+ci.project.yml
