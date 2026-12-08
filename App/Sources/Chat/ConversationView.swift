@@ -19,7 +19,8 @@ struct ConversationView: View {
     @State private var takingPhoto = false
     /// Attachments being read and downscaled.
     @State private var attaching = 0
-    @FocusState private var composing: Bool
+    /// The composer has the keyboard.
+    @State private var composing = false
     /// Queued messages with a withdraw or steer in flight.
     @State private var queueActions: Set<Int> = []
     @State private var keyboardScroll = TranscriptKeyboardScroll()
@@ -352,6 +353,10 @@ struct ConversationView: View {
         }
     }
 
+    private func attachPasted(_ providers: [NSItemProvider]) {
+        attach { await Attachments.load(providers) }
+    }
+
     private func attachFiles(_ result: Result<[URL], Error>) {
         guard case let .success(urls) = result else { return }
         attach {
@@ -423,13 +428,16 @@ struct ConversationView: View {
             }
             if voice.phase == .idle {
                 HStack(alignment: .bottom, spacing: 4) {
-                    TextField(skill != nil ? "Add to /\(skill!)" : state.live.busy ? "Queue a message" : "Message", text: $draft, axis: .vertical)
-                        .lineLimit(1...6)
-                        .focused($composing)
+                    let placeholder = skill != nil ? "Add to /\(skill!)" : state.live.busy ? "Queue a message" : "Message"
+                    ComposerTextView(placeholder: placeholder, text: $draft, focused: $composing) { attachPasted($0) }
+                        .overlay(alignment: .topLeading) {
+                            if draft.isEmpty {
+                                Text(placeholder).lineLimit(1).foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }
                         .padding(.leading, 16)
                         .padding(.vertical, 11)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("composer")
                     if draft.isEmpty {
                         micButton
                             .padding(6)
