@@ -432,7 +432,7 @@ struct ConversationView: View {
                     ComposerTextView(placeholder: placeholder, text: $draft, focused: $composing) { attachPasted($0) }
                         .overlay(alignment: .topLeading) {
                             if draft.isEmpty {
-                                Text(placeholder).foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true)
+                                Text(placeholder).lineLimit(1).foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true)
                             }
                         }
                         .padding(.leading, 16)

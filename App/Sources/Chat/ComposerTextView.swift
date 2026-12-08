@@ -30,8 +30,9 @@ struct ComposerTextView: UIViewRepresentable {
         context.coordinator.parent = self
         view.pasteImages = pasteImages
         view.accessibilityLabel = placeholder
-        // Never while an input method composes (pinyin, kana): replacing the text would cancel it.
-        if view.markedTextRange == nil, view.text != text { view.text = text }
+        // Not while an input method composes (pinyin, kana), which replacing the text would cancel, unless clearing
+        // (Send): left in place, the composing text would be committed back into the draft.
+        if view.text != text, view.markedTextRange == nil || text.isEmpty { view.text = text }
         view.wantsFocus = focused
     }
 
@@ -40,7 +41,10 @@ struct ComposerTextView: UIViewRepresentable {
         let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let limit = ceil((view.font?.lineHeight ?? 22) * CGFloat(maxLines))
         let scrolls = fitting > limit + 1
-        if view.isScrollEnabled != scrolls { view.isScrollEnabled = scrolls }
+        if view.isScrollEnabled != scrolls {
+            view.isScrollEnabled = scrolls
+            if !scrolls { view.contentOffset = .zero }
+        }
         return CGSize(width: width, height: min(fitting, limit))
     }
 
