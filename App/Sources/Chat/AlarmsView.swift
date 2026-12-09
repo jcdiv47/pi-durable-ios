@@ -1,46 +1,71 @@
 import AlarmKit
 import PiAppleTools
-import SwiftUI
+import UIKit
 
 /// Settings › Alarms & Timers (`pidurable://alarms`, where a timer's Live Activity opens): the alarms and timers Pi set,
 /// each counting down to when it rings, and swipe to cancel. The Clock app never shows them; iOS lists an app's
 /// alarms only to that app.
-struct AlarmsView: View {
-    @State private var alarms: [PiAlarms.Summary] = PiAlarms.current()
-    @State private var error: String?
+final class AlarmsViewController: FormViewController {
+    let store: ChatStore
+    private weak var router: ChatRouter?
+    private var alarms: [PiAlarms.Summary] = PiAlarms.current() { didSet { reload() } }
+    private var error: String? { didSet { reload() } }
+    private var updates: Task<Void, Never>?
 
-    var body: some View {
-        List {
-            ForEach(alarms) { alarm in
-                AlarmRow(alarm: alarm)
-                    .swipeActions {
-                        Button("Cancel", systemImage: "trash", role: .destructive) { cancel(alarm) }
-                    }
-            }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(.red)
-            }
-        }
-        .overlay {
-            if alarms.isEmpty && error == nil {
-                ContentUnavailableView {
-                    Label("No Alarms or Timers", systemImage: "alarm")
-                } description: {
-                    Text("Alarms and timers Pi sets ring like the Clock app's, through silent mode and Focus, and show up here.")
-                } actions: {
-                    Button("Ask Pi", systemImage: "square.and.pencil") {
-                        Task { await ChatStore.shared.compose("Set a timer for ") }
-                    }
-                    .buttonStyle(.glassProminent)
-                }
-            }
-        }
-        .navigationTitle("Alarms & Timers")
-        .task {
+    init(store: ChatStore, router: ChatRouter) {
+        self.store = store
+        self.router = router
+        super.init(appearance: .insetGrouped)
+        title = "Alarms & Timers"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit { updates?.cancel() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard updates == nil else { return }
+        updates = Task { [weak self] in
             for await all in AlarmManager.shared.alarmUpdates {
-                alarms = PiAlarms.summaries(all)
+                self?.alarms = PiAlarms.summaries(all)
             }
         }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        updates?.cancel()
+        updates = nil
+    }
+
+    override func emptyState() -> UIContentUnavailableConfiguration? {
+        guard alarms.isEmpty, error == nil else { return nil }
+        return .pi("No Alarms or Timers", symbol: "alarm",
+                   secondary: "Alarms and timers Pi sets ring like the Clock app's, through silent mode and Focus, and show up here.",
+                   button: "Ask Pi", buttonSymbol: "square.and.pencil") {
+            Task { await ChatStore.shared.compose("Set a timer for ") }
+        }
+    }
+
+    override func sections() -> [FormSection] {
+        var rows: [FormRow] = alarms.map { alarm in
+            let cancel = UIContextualAction(style: .destructive, title: "Cancel") { [weak self] _, _, done in
+                self?.cancel(alarm)
+                done(true)
+            }
+            cancel.image = UIImage(systemName: "trash")
+            return FormRow.custom(id: "alarm.\(alarm.id)", make: { AlarmRowView() }, update: { $0.set(alarm) }).swipe([cancel])
+        }
+        if let error {
+            rows.append(.text(error, color: .systemRed, font: .preferredFont(forTextStyle: .footnote), id: "error"))
+        }
+        return [FormSection(id: "alarms", rows: rows)]
     }
 
     private func cancel(_ alarm: PiAlarms.Summary) {
@@ -53,41 +78,68 @@ struct AlarmsView: View {
     }
 }
 
-private struct AlarmRow: View {
-    let alarm: PiAlarms.Summary
+private final class AlarmRowView: UIView {
+    private let icon = UIImageView(symbol: "alarm", style: .title3, color: .systemOrange)
+    private let label = UILabel(font: .preferredFont(forTextStyle: .headline), lines: 2)
+    private let subtitle = UILabel(font: .preferredFont(forTextStyle: .subheadline), color: .secondaryLabel)
+    private let remaining = UILabel(font: UIFont.preferredFont(forTextStyle: .title3).monospacedDigits(), alignment: .right)
+    private var alarm: PiAlarms.Summary?
+    private var ticker: Ticker?
 
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: alarm.ringing ? "bell.and.waves.left.and.right.fill" : alarm.isTimer ? "timer" : "alarm")
-                .font(.title3)
-                .foregroundStyle(.orange)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(alarm.label).font(.headline).lineLimit(2)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer()
-            remaining.font(.title3.monospacedDigit()).foregroundStyle(alarm.ringing ? .orange : .primary)
-        }
-        .padding(.vertical, 4)
+    init() {
+        super.init(frame: .zero)
+        icon.size(width: 28)
+        remaining.hugging(.horizontal)
+        let text = UIStackView(.vertical, spacing: 2, [label, subtitle])
+        addSubview(UIStackView(.horizontal, spacing: 12, alignment: .center, [icon, text, SpacerView(), remaining]),
+                   insets: .init(top: 4, leading: 0, bottom: 4, trailing: 0))
     }
 
-    @ViewBuilder private var remaining: some View {
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func set(_ alarm: PiAlarms.Summary) {
+        self.alarm = alarm
+        icon.image = UIImage(systemName: alarm.ringing ? "bell.and.waves.left.and.right.fill" : alarm.isTimer ? "timer" : "alarm")
+        label.text = alarm.label
+        subtitle.text = Self.subtitle(alarm)
+        tick()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        ticker = window == nil ? nil : Ticker { [weak self] in self?.tick() }
+    }
+
+    /// A live countdown under a day away; further out, how long until it rings.
+    private func tick() {
+        guard let alarm else { return }
+        remaining.textColor = alarm.ringing ? .systemOrange : .label
         if alarm.ringing {
-            Text("Ringing")
+            remaining.text = "Ringing"
         } else if let next = alarm.next {
-            // A live countdown under a day away; further out, how long until it rings.
-            if next.timeIntervalSinceNow < 86_400 {
-                Text(timerInterval: Date.now...max(Date.now, next), countsDown: true).multilineTextAlignment(.trailing)
-            } else {
-                Text(next, style: .relative)
-            }
+            let left = max(0, next.timeIntervalSinceNow)
+            remaining.text = left < 86_400 ? Self.countdown(left) : Self.relative.string(from: left)
         } else {
-            Text(alarm.isTimer ? "Paused" : "—").foregroundStyle(.secondary)
+            remaining.text = alarm.isTimer ? "Paused" : "—"
+            remaining.textColor = .secondaryLabel
         }
     }
 
-    private var subtitle: String {
+    private static func countdown(_ interval: TimeInterval) -> String {
+        let seconds = Int(interval.rounded(.up))
+        let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60)
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    private static let relative: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.maximumUnitCount = 2
+        formatter.allowedUnits = [.day, .hour, .minute]
+        return formatter
+    }()
+
+    private static func subtitle(_ alarm: PiAlarms.Summary) -> String {
         guard let next = alarm.next else { return alarm.isTimer ? "Timer" : "Alarm" }
         let time = next.formatted(date: .omitted, time: .shortened)
         if !alarm.weekdays.isEmpty {
@@ -101,10 +153,4 @@ private struct AlarmRow: View {
             : next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         return alarm.isTimer ? "Timer, rings at \(time)" : "\(day), \(time)"
     }
-}
-
-// MIGRATION BRIDGE: replaced by the UIKit screen.
-final class AlarmsViewController: SwiftUIScreen {
-    init(store: ChatStore, router: ChatRouter) { super.init(router: router, AlarmsView()) }
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
 }
