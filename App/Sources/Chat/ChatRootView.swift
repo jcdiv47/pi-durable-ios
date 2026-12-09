@@ -146,7 +146,7 @@ final class ConversationListViewController: FormViewController, UISearchResultsU
                 let title = ToolTitles.title(for: request.tool)
                 let conversation = store.meta(request.conversationId)?.title
                 return FormRow.custom(id: "approval.\(request.id)", action: { [weak self] in self?.router?.push(.conversation(request.conversationId)) },
-                                      make: { ApprovalListRowView() }, update: { $0.set(title: title, conversation: conversation) })
+                                      make: { ApprovalListRowView() }, update: { $0.set(title: title, conversation: conversation) }).chevron(false)
             }))
         }
         if query.isEmpty {
@@ -165,7 +165,7 @@ final class ConversationListViewController: FormViewController, UISearchResultsU
                     return FormRow.custom(id: "hit.\(hit.id)", action: { [weak self] in
                         guard let self else { return }
                         self.router?.push(self.store.open(hit))
-                    }, make: { SearchHitRowView() }, update: { $0.set(hit: hit, title: title, time: Self.searchDate) })
+                    }, make: { SearchHitRowView() }, update: { $0.set(hit: hit, title: title, time: Self.searchDate) }).chevron(false)
                 }))
             } else if store.search.searching {
                 sections.append(FormSection(id: "searching", rows: [.custom(id: "searching", make: { () -> UIStackView in

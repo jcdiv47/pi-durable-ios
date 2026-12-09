@@ -120,7 +120,10 @@ struct FormRow {
     var trailingSwipe: [UIContextualAction] = []
     var leadingSwipe: [UIContextualAction] = []
     var contextMenu: (@MainActor () -> UIMenu?)?
+    /// On the row's control when it has one (a switch, a field, a menu), else on the cell.
     var accessibilityIdentifier: String?
+    /// A chevron on a custom row with an action; off for rows that act in place rather than push.
+    var showsChevron = true
 
     func with(_ change: (inout FormRow) -> Void) -> FormRow {
         var row = self
@@ -133,6 +136,7 @@ struct FormRow {
     func menu(_ menu: @escaping @MainActor () -> UIMenu?) -> FormRow { with { $0.contextMenu = menu } }
     func enabled(_ enabled: Bool) -> FormRow { with { $0.isEnabled = enabled } }
     func identifier(_ identifier: String) -> FormRow { with { $0.accessibilityIdentifier = identifier } }
+    func chevron(_ shown: Bool) -> FormRow { with { $0.showsChevron = shown } }
 }
 
 // MARK: - Row factories
@@ -404,6 +408,8 @@ final class FormCell: UICollectionViewListCell {
 
     func configure(_ row: FormRow) {
         accessibilityIdentifier = row.accessibilityIdentifier
+        toggle.accessibilityIdentifier = nil
+        menuButton.accessibilityIdentifier = nil
         switch row.kind {
         case let .content(content):
             removeCustom()
@@ -416,6 +422,8 @@ final class FormCell: UICollectionViewListCell {
             if toggle.isOn != isOn { toggle.setOn(isOn, animated: window != nil) }
             toggle.isEnabled = row.isEnabled
             toggle.accessibilityLabel = content.title
+            toggle.accessibilityIdentifier = row.accessibilityIdentifier
+            accessibilityIdentifier = nil
             accessories = [.customView(configuration: .init(customView: toggle, placement: .trailing()))]
         case let .menu(content, value, menu):
             removeCustom()
@@ -425,19 +433,25 @@ final class FormCell: UICollectionViewListCell {
             menuButton.isEnabled = row.isEnabled
             menuButton.accessibilityLabel = content.title
             menuButton.accessibilityValue = value
+            menuButton.accessibilityIdentifier = row.accessibilityIdentifier
+            accessibilityIdentifier = nil
             accessories = [.customView(configuration: .init(customView: menuButton, placement: .trailing(), reservedLayoutWidth: .actual))]
         case let .textField(field):
             let view: FormTextFieldView = custom(id: row.id) { FormTextFieldView() }
             view.configure(field, enabled: row.isEnabled)
+            view.field.accessibilityIdentifier = row.accessibilityIdentifier
+            accessibilityIdentifier = nil
             accessories = []
         case let .textView(editor):
             let view: FormTextView = custom(id: row.id) { FormTextView() }
             view.configure(editor, enabled: row.isEnabled)
+            view.textView.accessibilityIdentifier = row.accessibilityIdentifier
+            accessibilityIdentifier = nil
             accessories = []
         case let .custom(make, update):
             let view: UIView = custom(id: row.id, make: make)
             update(view)
-            accessories = row.action != nil ? [.disclosureIndicator()] : []
+            accessories = row.action != nil && row.showsChevron ? [.disclosureIndicator()] : []
         }
     }
 
