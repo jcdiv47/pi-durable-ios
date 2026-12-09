@@ -154,6 +154,8 @@ final class ChatNavigationController: UINavigationController, UIAdaptivePresenta
     private var approvalDismissed: Set<Int> = []
     private weak var approvalSheet: UIViewController?
     private var shownApproval: Int?
+    /// The sheet is going away; the next one waits until it's gone.
+    private var dismissingApproval = false
     private var syncScheduled = false
 
     init(store: ChatStore) {
@@ -187,7 +189,7 @@ final class ChatNavigationController: UINavigationController, UIAdaptivePresenta
     }
 
     private func sync() {
-        guard view.window != nil else { return }
+        guard view.window != nil, !dismissingApproval else { return }
         if let route = store.pendingRoute {
             store.pendingRoute = nil
             router?.show(route)
@@ -207,10 +209,17 @@ final class ChatNavigationController: UINavigationController, UIAdaptivePresenta
             self.approvalSheet = navigation
             self.topPresented.present(navigation, animated: true)
         }
-        if let approvalSheet {
+        if let approvalSheet, let presenting = approvalSheet.presentingViewController {
+            // Once it's gone, the approvals as they are then decide what comes next.
             self.approvalSheet = nil
-            approvalSheet.presentingViewController?.dismiss(animated: true, completion: present) ?? present()
+            shownApproval = nil
+            dismissingApproval = true
+            presenting.dismiss(animated: true) { [weak self] in
+                self?.dismissingApproval = false
+                self?.sync()
+            }
         } else {
+            approvalSheet = nil
             present()
         }
     }

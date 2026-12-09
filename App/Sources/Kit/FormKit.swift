@@ -337,9 +337,13 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         }
         let kept = snapshot.itemIdentifiers.filter { rows[$0] != nil }
         snapshot.reconfigureItems(kept)
+        // The layout asks whether a section has a header and footer only when it lays the section out anew.
+        let ends = { (sections: [FormSection]) in sections.map { "\($0.id)\($0.header != nil)\($0.footer != nil)" } }
+        let endsChanged = ends(current) != ends(built)
         current = built
         rows = newRows
         dataSource.apply(snapshot, animatingDifferences: applied && view.window != nil)
+        if endsChanged { collectionView.collectionViewLayout.invalidateLayout() }
         applied = true
         refreshSupplementaries()
     }

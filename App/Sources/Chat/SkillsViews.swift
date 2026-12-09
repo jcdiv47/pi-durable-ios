@@ -377,8 +377,9 @@ final class SkillEditorViewController: FormViewController {
     override func updateProperties() {
         super.updateProperties()
         saveItem.isEnabled = canSave
-        // Swiping the sheet away would lose the edits.
+        // Swiping the sheet away would lose the edits. The sheet is the navigation controller around the editor.
         isModalInPresentation = changed
+        navigationController?.isModalInPresentation = changed
     }
 
     override func sections() -> [FormSection] {

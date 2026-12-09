@@ -1573,8 +1573,8 @@ final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding
         return try await withCheckedThrowingContinuation { continuation in
             var session: ASWebAuthenticationSession?
             session = ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme)) { callback, error in
-                // The session and its provider stay alive until the page is done.
-                _ = session
+                // The session and its provider stay alive until the page is done, then go.
+                session = nil
                 _ = provider
                 if let callback {
                     continuation.resume(returning: callback)
@@ -1584,6 +1584,7 @@ final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding
             }
             session?.presentationContextProvider = provider
             if session?.start() != true {
+                session = nil
                 continuation.resume(throwing: ASWebAuthenticationSessionError(.presentationContextInvalid))
             }
         }
