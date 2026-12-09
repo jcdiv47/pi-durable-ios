@@ -16,23 +16,64 @@ public enum PiDesign {
 
     public enum Palette {
         /// A card in the transcript: a result card, a table, a code block, a card Pi designed.
-        public static let surface = Color(light: 0xF4F6FA, dark: 0x16181D)
+        public static let surface = Color(Swatch.surface)
         /// Inside a card, or a quiet control: a chip, a table's header, a code block's gutter.
-        public static let sunken = Color(light: 0xECEFF4, dark: 0x1F2229)
+        public static let sunken = Color(Swatch.sunken)
         /// Lifted over the transcript: an expanded tool card; a widget's background.
-        public static let raised = Color(light: 0xFFFFFF, dark: 0x1C1F25)
+        public static let raised = Color(Swatch.raised)
         /// A solid one-point line around surfaces and between rows.
-        public static let hairline = Color(light: 0x0F1B33, lightAlpha: 0.09, dark: 0xFFFFFF, darkAlpha: 0.09)
-        public static let hairlineStrong = Color(light: 0x0F1B33, lightAlpha: 0.16, dark: 0xFFFFFF, darkAlpha: 0.16)
+        public static let hairline = Color(Swatch.hairline)
+        public static let hairlineStrong = Color(Swatch.hairlineStrong)
 
         public static let accent = Color.accentColor
-        public static let success = Color(light: 0x1F9D55, dark: 0x3DD68C)
-        public static let warning = Color(light: 0xD97706, dark: 0xF5A524)
-        public static let danger = Color(light: 0xDC2626, dark: 0xF87171)
+        public static let success = Color(Swatch.success)
+        public static let warning = Color(Swatch.warning)
+        public static let danger = Color(Swatch.danger)
 
         /// Diff lines: a wash behind added and removed lines.
-        public static let added = Color(light: 0x1F9D55, lightAlpha: 0.11, dark: 0x3DD68C, darkAlpha: 0.14)
-        public static let removed = Color(light: 0xDC2626, lightAlpha: 0.10, dark: 0xF87171, darkAlpha: 0.14)
+        public static let added = Color(Swatch.added)
+        public static let removed = Color(Swatch.removed)
+    }
+
+    #if canImport(UIKit)
+    /// `Palette` as UIColors, for the app's UIKit views: the same swatches, so the two never drift apart.
+    public enum UIPalette {
+        public static let surface = UIColor(Swatch.surface)
+        public static let sunken = UIColor(Swatch.sunken)
+        public static let raised = UIColor(Swatch.raised)
+        public static let hairline = UIColor(Swatch.hairline)
+        public static let hairlineStrong = UIColor(Swatch.hairlineStrong)
+        /// The view's tint, as `Color.accentColor` is in SwiftUI.
+        public static var accent: UIColor { .tintColor }
+        public static let success = UIColor(Swatch.success)
+        public static let warning = UIColor(Swatch.warning)
+        public static let danger = UIColor(Swatch.danger)
+        public static let added = UIColor(Swatch.added)
+        public static let removed = UIColor(Swatch.removed)
+    }
+    #endif
+
+    /// The palette's light and dark values, which `Palette` and `UIPalette` are both made from.
+    struct Swatch {
+        let light: UInt32, lightAlpha: CGFloat, dark: UInt32, darkAlpha: CGFloat
+
+        init(light: UInt32, lightAlpha: CGFloat = 1, dark: UInt32, darkAlpha: CGFloat = 1) {
+            self.light = light
+            self.lightAlpha = lightAlpha
+            self.dark = dark
+            self.darkAlpha = darkAlpha
+        }
+
+        static let surface = Swatch(light: 0xF4F6FA, dark: 0x16181D)
+        static let sunken = Swatch(light: 0xECEFF4, dark: 0x1F2229)
+        static let raised = Swatch(light: 0xFFFFFF, dark: 0x1C1F25)
+        static let hairline = Swatch(light: 0x0F1B33, lightAlpha: 0.09, dark: 0xFFFFFF, darkAlpha: 0.09)
+        static let hairlineStrong = Swatch(light: 0x0F1B33, lightAlpha: 0.16, dark: 0xFFFFFF, darkAlpha: 0.16)
+        static let success = Swatch(light: 0x1F9D55, dark: 0x3DD68C)
+        static let warning = Swatch(light: 0xD97706, dark: 0xF5A524)
+        static let danger = Swatch(light: 0xDC2626, dark: 0xF87171)
+        static let added = Swatch(light: 0x1F9D55, lightAlpha: 0.11, dark: 0x3DD68C, darkAlpha: 0.14)
+        static let removed = Swatch(light: 0xDC2626, lightAlpha: 0.10, dark: 0xF87171, darkAlpha: 0.14)
     }
 
     // MARK: Shape
@@ -152,6 +193,24 @@ private struct PiChipModifier: ViewModifier {
 }
 
 // MARK: - Color from hex
+
+extension Color {
+    init(_ swatch: PiDesign.Swatch) {
+        self.init(light: swatch.light, lightAlpha: swatch.lightAlpha, dark: swatch.dark, darkAlpha: swatch.darkAlpha)
+    }
+}
+
+#if canImport(UIKit)
+extension UIColor {
+    convenience init(_ swatch: PiDesign.Swatch) {
+        self.init { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(hex: swatch.dark, alpha: swatch.darkAlpha)
+                : UIColor(hex: swatch.light, alpha: swatch.lightAlpha)
+        }
+    }
+}
+#endif
 
 extension Color {
     /// A color that follows the appearance, from two 0xRRGGBB values.

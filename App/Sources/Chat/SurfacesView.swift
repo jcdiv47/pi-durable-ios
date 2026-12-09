@@ -183,3 +183,16 @@ struct SurfaceDetailView: View {
         }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class SurfacesViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, SurfacesView(store: store, path: router.path)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}
+
+final class SurfaceDetailViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter, publishedId: String) {
+        super.init(router: router, SurfaceDetailView(store: store, publishedId: publishedId, path: router.path))
+    }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

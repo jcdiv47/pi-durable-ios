@@ -132,3 +132,9 @@ private struct CustomPreview: View {
         }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class TuningViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, TuningView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

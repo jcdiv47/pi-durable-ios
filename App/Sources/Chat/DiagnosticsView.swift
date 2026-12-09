@@ -97,3 +97,9 @@ struct DiagnosticsView: View {
         }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class DiagnosticsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, DiagnosticsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

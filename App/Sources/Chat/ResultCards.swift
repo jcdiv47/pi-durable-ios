@@ -280,7 +280,7 @@ struct RemindersCard: View {
         return order.map { ($0, byList[$0]!) }
     }
 
-    private func color(_ list: String) -> Color { store.listColors?.reminders[list] ?? .orange }
+    private func color(_ list: String) -> Color { store.listColors?.reminders[list].map { Color(uiColor: $0) } ?? .orange }
 
     private func done(_ row: ReminderRow) -> Bool { row.id.flatMap { store.reminderDone[$0] } ?? row.completed ?? false }
 
@@ -390,7 +390,7 @@ struct EventsCard: View {
     private func event(_ row: EventRow) -> some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(store.listColors?.calendars[row.calendar ?? ""] ?? .red)
+                .fill(store.listColors?.calendars[row.calendar ?? ""].map { Color(uiColor: $0) } ?? .red)
                 .frame(width: 4)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title).font(.body.weight(.medium))

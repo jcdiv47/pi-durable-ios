@@ -11,9 +11,7 @@ struct BrowserView: View {
     @State private var failure: String?
 
     /// The links this browser takes: web pages, except Apple Maps', which open the Maps app.
-    static func opens(_ url: URL) -> Bool {
-        ["http", "https"].contains(url.scheme?.lowercased()) && url.host()?.lowercased() != "maps.apple.com"
-    }
+    static func opens(_ url: URL) -> Bool { ChatRouter.opensInApp(url) }
 
     var body: some View {
         if let page {
@@ -139,4 +137,10 @@ struct BrowserView: View {
         }
         return .allow
     }
+}
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class BrowserViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter, url: URL) { super.init(router: router, BrowserView(url: url)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
 }

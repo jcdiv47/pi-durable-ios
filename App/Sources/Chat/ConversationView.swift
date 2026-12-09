@@ -908,3 +908,11 @@ struct ConversationWelcome: View {
         .accessibilityIdentifier("welcome.suggestion")
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class ConversationViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter, conversationId: Int) {
+        super.init(router: router, ConversationView(store: store, conversationId: conversationId, path: router.path))
+    }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

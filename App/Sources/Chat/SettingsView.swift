@@ -673,3 +673,14 @@ struct ProviderKeyView: View {
         }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class SettingsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, SettingsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}
+
+final class ArchivedConversationsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, ArchivedConversationsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

@@ -102,3 +102,9 @@ private struct AlarmRow: View {
         return alarm.isTimer ? "Timer, rings at \(time)" : "\(day), \(time)"
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class AlarmsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, AlarmsView()) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

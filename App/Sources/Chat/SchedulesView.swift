@@ -69,3 +69,9 @@ struct SchedulesView: View {
         .task { await store.refreshSchedules() }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class SchedulesViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, SchedulesView(store: store, path: router.path)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

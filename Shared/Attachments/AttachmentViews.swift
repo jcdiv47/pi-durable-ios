@@ -4,11 +4,7 @@ import UIKit
 /// One attachment as the composer, the share sheet and the transcript draw it: a thumbnail for an image, a small card
 /// with a symbol, a title and a line of detail for text and links. `remove` adds an ✕.
 struct AttachmentChip: View {
-    enum Look: Hashable {
-        case image(file: String)
-        case text(title: String, detail: String)
-        case link(title: String, url: URL)
-    }
+    typealias Look = AttachmentLook
 
     let look: Look
     var height: CGFloat = 64
@@ -70,7 +66,14 @@ struct AttachmentChip: View {
     }
 }
 
-extension AttachmentChip.Look {
+/// How an attachment draws: a thumbnail for an image, a small card for text and links.
+enum AttachmentLook: Hashable {
+    case image(file: String)
+    case text(title: String, detail: String)
+    case link(title: String, url: URL)
+}
+
+extension AttachmentLook {
     init(_ attachment: Attachment) {
         switch attachment.content {
         case let .image(file): self = .image(file: file)

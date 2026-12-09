@@ -183,3 +183,11 @@ private struct VoiceOrb: View {
         }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class VoiceViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter, continuing: Int?) {
+        super.init(router: router, VoiceView(store: store, path: router.path, continuing: continuing))
+    }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

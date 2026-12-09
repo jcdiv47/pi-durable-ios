@@ -103,3 +103,14 @@ struct ComponentDetailView: View {
         }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class GalleryViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, GalleryView()) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}
+
+final class ComponentDetailViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter, name: String) { super.init(router: router, ComponentDetailView(store: store, name: name)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

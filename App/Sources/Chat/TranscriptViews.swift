@@ -474,7 +474,7 @@ struct ToolCallCard: View {
                     ToolStatusIcon(status: status)
                     Text(call.name).font(.subheadline.monospaced().weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer()
-                    Text(status.label).font(.caption).foregroundStyle(status == .failed ? AnyShapeStyle(status.tint) : AnyShapeStyle(.secondary))
+                    Text(status.label).font(.caption).foregroundStyle(status == .failed ? AnyShapeStyle(Color(uiColor: status.tint)) : AnyShapeStyle(.secondary))
                     Image(systemName: "chevron.right").font(.caption).rotationEffect(.degrees(expanded ? 90 : 0)).foregroundStyle(.tertiary)
                 }
                 .contentShape(.rect)

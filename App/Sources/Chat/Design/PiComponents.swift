@@ -78,13 +78,13 @@ enum ToolStatus: Hashable, CaseIterable {
         }
     }
 
-    var tint: Color {
+    var tint: UIColor {
         switch self {
-        case .pending, .declined: .secondary
-        case .running: PiDesign.Palette.accent
-        case .waiting: PiDesign.Palette.warning
-        case .done: PiDesign.Palette.success
-        case .failed: PiDesign.Palette.danger
+        case .pending, .declined: .secondaryLabel
+        case .running: PiDesign.UIPalette.accent
+        case .waiting: PiDesign.UIPalette.warning
+        case .done: PiDesign.UIPalette.success
+        case .failed: PiDesign.UIPalette.danger
         }
     }
 
@@ -101,7 +101,7 @@ struct ToolStatusIcon: View {
                 ProgressView().controlSize(.mini)
             } else {
                 Image(systemName: status.symbol)
-                    .foregroundStyle(status.tint)
+                    .foregroundStyle(Color(uiColor: status.tint))
                     .contentTransition(.symbolEffect(.replace))
             }
         }
@@ -123,7 +123,7 @@ struct ToolChip: View {
         HStack(spacing: 6) {
             Image(systemName: title.symbol)
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(title.tint)
+                .foregroundStyle(Color(uiColor: title.tint))
             Text(name)
                 .font(PiDesign.Typeface.codeSmall)
                 .lineLimit(1)
@@ -171,7 +171,7 @@ struct ContextSource: Hashable, Identifiable {
     let title: String
     let subtitle: String?
     let symbol: String
-    let tint: Color
+    let tint: UIColor
     let url: URL?
 
     /// The source a finished call read, if it is one the chat names.
@@ -181,10 +181,10 @@ struct ContextSource: Hashable, Identifiable {
         switch call.name {
         case "skill_read":
             guard let name = args["name"] as? String else { return nil }
-            self.init(id: "skill:\(name)", kind: "Skill", title: name, subtitle: "Instructions", symbol: "book.closed.fill", tint: .indigo, url: nil)
+            self.init(id: "skill:\(name)", kind: "Skill", title: name, subtitle: "Instructions", symbol: "book.closed.fill", tint: .systemIndigo, url: nil)
         case "skill_file":
             guard let name = args["name"] as? String, let path = args["path"] as? String else { return nil }
-            self.init(id: "skill:\(name)/\(path)", kind: "Skill file", title: (path as NSString).lastPathComponent, subtitle: name, symbol: "doc.text.fill", tint: .indigo, url: nil)
+            self.init(id: "skill:\(name)/\(path)", kind: "Skill file", title: (path as NSString).lastPathComponent, subtitle: name, symbol: "doc.text.fill", tint: .systemIndigo, url: nil)
         case "web_fetch":
             guard let text = args["url"] as? String, let url = URL(string: text), let host = url.host() else { return nil }
             let path = url.path()
@@ -194,7 +194,7 @@ struct ContextSource: Hashable, Identifiable {
                 title: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host,
                 subtitle: path.isEmpty || path == "/" ? nil : path,
                 symbol: "globe",
-                tint: .teal,
+                tint: .systemTeal,
                 url: url
             )
         default:
@@ -202,7 +202,7 @@ struct ContextSource: Hashable, Identifiable {
         }
     }
 
-    init(id: String, kind: String, title: String, subtitle: String?, symbol: String, tint: Color, url: URL?) {
+    init(id: String, kind: String, title: String, subtitle: String?, symbol: String, tint: UIColor, url: URL?) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -245,9 +245,9 @@ struct ContextCards: View {
         HStack(spacing: 10) {
             Image(systemName: source.symbol)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(source.tint)
+                .foregroundStyle(Color(uiColor: source.tint))
                 .frame(width: 28, height: 28)
-                .background(source.tint.opacity(0.14), in: .rect(cornerRadius: PiDesign.Radius.chip, style: .continuous))
+                .background(Color(uiColor: source.tint).opacity(0.14), in: .rect(cornerRadius: PiDesign.Radius.chip, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(source.title).font(.footnote.weight(.semibold)).lineLimit(1)
                 Text(source.subtitle ?? source.kind).font(.caption2).foregroundStyle(.secondary).lineLimit(1)

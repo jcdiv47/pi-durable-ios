@@ -160,9 +160,9 @@ struct ChatComponentsGallery: View {
     ]
 
     private static let sources = [
-        ContextSource(id: "1", kind: "Skill", title: "trip-planner", subtitle: "Instructions", symbol: "book.closed.fill", tint: .indigo, url: nil),
-        ContextSource(id: "2", kind: "Skill file", title: "packing.md", subtitle: "trip-planner", symbol: "doc.text.fill", tint: .indigo, url: nil),
-        ContextSource(id: "3", kind: "Web page", title: "developer.apple.com", subtitle: "/documentation/swiftui", symbol: "globe", tint: .teal, url: URL(string: "https://developer.apple.com/documentation/swiftui")),
+        ContextSource(id: "1", kind: "Skill", title: "trip-planner", subtitle: "Instructions", symbol: "book.closed.fill", tint: .systemIndigo, url: nil),
+        ContextSource(id: "2", kind: "Skill file", title: "packing.md", subtitle: "trip-planner", symbol: "doc.text.fill", tint: .systemIndigo, url: nil),
+        ContextSource(id: "3", kind: "Web page", title: "developer.apple.com", subtitle: "/documentation/swiftui", symbol: "globe", tint: .systemTeal, url: URL(string: "https://developer.apple.com/documentation/swiftui")),
     ]
 
     private static let diff = """
@@ -251,4 +251,10 @@ struct ChatComponentsGallery: View {
     let total = buckets.reduce(0, +)
     ```
     """
+}
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class ChatComponentsGalleryViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, ChatComponentsGallery()) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
 }

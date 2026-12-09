@@ -1,5 +1,5 @@
 import PiUI
-import SwiftUI
+import UIKit
 
 /// What a tool does, in the words a person uses: the approval sheet, the approval rows in the conversation list and the
 /// inline approval card lead with it, and keep the tool's own name as a detail. Tools without an entry (MCP servers'
@@ -9,21 +9,21 @@ enum ToolTitles {
         /// "Add an event to Calendar".
         let action: String
         let symbol: String
-        let tint: Color
+        let tint: UIColor
     }
 
     static func title(for tool: String) -> Title {
         switch tool {
-        case "calendar_create_event": Title(action: "Add an event to Calendar", symbol: "calendar.badge.plus", tint: .red)
-        case "reminders_create": Title(action: "Add a reminder", symbol: "checklist", tint: .orange)
-        case "reminders_update": Title(action: "Change a reminder", symbol: "checklist", tint: .orange)
-        case "alarms_set": Title(action: "Set an alarm", symbol: "alarm.fill", tint: .orange)
-        case "publish_surface": Title(action: "Put a widget on your Home Screen", symbol: "square.grid.2x2.fill", tint: .cyan)
-        case "schedule_task": Title(action: "Schedule a task", symbol: "clock.arrow.circlepath", tint: .pink)
-        case "web_fetch": Title(action: "Read a web page", symbol: "globe", tint: .blue)
-        case "ssh_exec": Title(action: "Run a command on your machine", symbol: "terminal.fill", tint: .mint)
-        case "codemode": Title(action: "Run a script that uses Pi's tools", symbol: "curlybraces", tint: .indigo)
-        default: Title(action: "Run \(tool)", symbol: "wrench.and.screwdriver.fill", tint: .gray)
+        case "calendar_create_event": Title(action: "Add an event to Calendar", symbol: "calendar.badge.plus", tint: .systemRed)
+        case "reminders_create": Title(action: "Add a reminder", symbol: "checklist", tint: .systemOrange)
+        case "reminders_update": Title(action: "Change a reminder", symbol: "checklist", tint: .systemOrange)
+        case "alarms_set": Title(action: "Set an alarm", symbol: "alarm.fill", tint: .systemOrange)
+        case "publish_surface": Title(action: "Put a widget on your Home Screen", symbol: "square.grid.2x2.fill", tint: .systemCyan)
+        case "schedule_task": Title(action: "Schedule a task", symbol: "clock.arrow.circlepath", tint: .systemPink)
+        case "web_fetch": Title(action: "Read a web page", symbol: "globe", tint: .systemBlue)
+        case "ssh_exec": Title(action: "Run a command on your machine", symbol: "terminal.fill", tint: .systemMint)
+        case "codemode": Title(action: "Run a script that uses Pi's tools", symbol: "curlybraces", tint: .systemIndigo)
+        default: Title(action: "Run \(tool)", symbol: "wrench.and.screwdriver.fill", tint: .systemGray)
         }
     }
 

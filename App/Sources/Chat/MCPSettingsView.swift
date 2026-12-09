@@ -303,7 +303,8 @@ struct MCPServerView: View {
         signInError = nil
         defer { signingIn = false }
         do {
-            try await store.signInMCP(id, session: webAuthenticationSession)
+            let anchor = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+            try await store.signInMCP(id, anchor: anchor)
             return true
         } catch ASWebAuthenticationSessionError.canceledLogin {
             // The user closed the page.

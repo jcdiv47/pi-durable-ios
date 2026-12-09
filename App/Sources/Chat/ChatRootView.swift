@@ -2,110 +2,6 @@ import PiSSH
 import PiUI
 import SwiftUI
 
-enum Route: Hashable {
-    case conversation(Int)
-    case settings
-    case archived
-    case diagnostics
-    case surfaces
-    case surface(String)
-    case schedules
-    case gallery
-    case component(String)
-    case tuning
-    /// The chat's own components (`ChatComponentsGallery`), drawn with `PiDesign`.
-    case chatComponents
-    /// Settings › Alarms & Timers, also where a timer's Live Activity opens.
-    case alarms
-    /// A link, when links open in Pi (`BrowserView`).
-    case browser(URL)
-    /// Talk to Pi (`VoiceView`), `pidurable://voice`: in a new conversation, or `continuing` one.
-    case voice(continuing: Int?)
-
-    /// `pidurable://conversation/<id>` (widget and Live Activity taps), `pidurable://widgets`, `pidurable://tasks`,
-    /// `pidurable://settings`, `pidurable://alarms`, `pidurable://voice`.
-    /// `pidurable://share/<id>` is no route: the share extension's item goes through `ChatStore.receiveShares`.
-    init?(url: URL) {
-        guard url.scheme == "pidurable" else { return nil }
-        switch url.host() {
-        case "conversation": guard let id = Int(url.lastPathComponent) else { return nil }; self = .conversation(id)
-        case "widgets": self = .surfaces
-        case "tasks": self = .schedules
-        case "settings": self = .settings
-        case "alarms": self = .alarms
-        case "voice": self = .voice(continuing: nil)
-        default: return nil
-        }
-    }
-}
-
-struct ChatRootView: View {
-    @Bindable var store: ChatStore
-    @State private var path: [Route] = []
-    @State private var approvalDismissed: Set<Int> = []
-
-    var body: some View {
-        NavigationStack(path: $path) {
-            ConversationListView(store: store, path: $path)
-                .navigationDestination(for: Route.self) { route in
-                    switch route {
-                    // Identified by the conversation: a deep link from one conversation to another replaces the route
-                    // in place, and without a new identity the old view (its draft, its watch) would stay on screen.
-                    case let .conversation(id): ConversationView(store: store, conversationId: id, path: $path).id(id)
-                    case .settings: SettingsView(store: store)
-                    case .archived: ArchivedConversationsView(store: store)
-                    case .diagnostics: DiagnosticsView(store: store)
-                    case .surfaces: SurfacesView(store: store, path: $path)
-                    case let .surface(publishedId): SurfaceDetailView(store: store, publishedId: publishedId, path: $path)
-                    case .schedules: SchedulesView(store: store, path: $path)
-                    case .gallery: GalleryView()
-                    case let .component(name): ComponentDetailView(store: store, name: name)
-                    case .tuning: TuningView(store: store)
-                    case .chatComponents: ChatComponentsGallery()
-                    case .alarms: AlarmsView()
-                    case let .browser(url): BrowserView(url: url)
-                    case let .voice(continuing): VoiceView(store: store, path: $path, continuing: continuing)
-                    }
-                }
-        }
-        .environment(\.openURL, OpenURLAction { url in
-            // Every link in the chat (Markdown, cards, attachments) comes through here.
-            guard store.openLinksInApp, BrowserView.opens(url) else { return .systemAction }
-            path.append(.browser(url))
-            return .handled
-        })
-        .onOpenURL { url in
-            if url.host() == "share" { Task { await store.receiveShares() } }
-            if let route = Route(url: url) { path = [route] }
-        }
-        .onChange(of: store.pendingRoute, initial: true) {
-            // From notifications and intents, which may arrive before this view exists.
-            guard let route = store.pendingRoute else { return }
-            store.pendingRoute = nil
-            path = [route]
-        }
-        .sheet(item: pendingApproval) { request in
-            ApprovalSheet(store: store, request: request) {
-                approvalDismissed.insert(request.id)
-            }
-            .presentationDetents([.medium, .large])
-            .interactiveDismissDisabled(false)
-        }
-    }
-
-    /// The oldest request the user has not set aside; the sheet comes back for the next one.
-    private var pendingApproval: Binding<ApprovalRequest?> {
-        Binding(
-            get: { store.approvals.first { !approvalDismissed.contains($0.id) } },
-            set: { value in
-                if value == nil, let current = store.approvals.first(where: { !approvalDismissed.contains($0.id) }) {
-                    approvalDismissed.insert(current.id)
-                }
-            }
-        )
-    }
-}
-
 struct ConversationListView: View {
     @Bindable var store: ChatStore
     @Binding var path: [Route]
@@ -460,7 +356,7 @@ private struct ApprovalListRow: View {
     var body: some View {
         let title = ToolTitles.title(for: request.tool)
         HStack(spacing: 12) {
-            SettingsIcon(systemImage: title.symbol, tint: title.tint)
+            SettingsIcon(systemImage: title.symbol, tint: Color(uiColor: title.tint))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title.action).font(.body.weight(.medium)).lineLimit(1)
                 Text(conversation ?? "A conversation").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -600,7 +496,7 @@ struct ApprovalSheet: View {
     private var header: some View {
         let title = ToolTitles.title(for: request.tool)
         return HStack(spacing: 14) {
-            SettingsIcon(systemImage: title.symbol, tint: title.tint, size: 46)
+            SettingsIcon(systemImage: title.symbol, tint: Color(uiColor: title.tint), size: 46)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title.action)
                     .font(.title3.weight(.semibold))
@@ -624,4 +520,17 @@ struct ApprovalSheet: View {
         answering = true
         Task { await store.answer(request, allow: allow) }
     }
+}
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class ConversationListViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, ConversationListView(store: store, path: router.path)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}
+
+final class ApprovalSheetController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter, request: ApprovalRequest, later: @escaping () -> Void) {
+        super.init(router: router, ApprovalSheet(store: store, request: request, later: later))
+    }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
 }
