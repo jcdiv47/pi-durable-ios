@@ -1,155 +1,159 @@
 import PiUI
-import SwiftUI
+import UIKit
 
 /// Settings › Widgets › Chat Components: the tokens and the pieces the conversation is drawn with, on sample data, in
 /// either appearance. Where to look after changing `PiDesign`.
-struct ChatComponentsGallery: View {
-    @State private var dark = false
-    @State private var meter = 0.62
-    @Environment(\.colorScheme) private var systemScheme
+final class ChatComponentsGalleryViewController: UIViewController {
+    private let store: ChatStore
+    private let router: ChatRouter
+    private var dark = false { didSet { applyAppearance() } }
+    private var piCard: HostingView?
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                section("Palette") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 10)], spacing: 10) {
-                        ForEach(Self.swatches, id: \.name) { swatch in
-                            VStack(alignment: .leading, spacing: 6) {
-                                RoundedRectangle(cornerRadius: PiDesign.Radius.chip, style: .continuous)
-                                    .fill(swatch.color)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: PiDesign.Radius.chip, style: .continuous)
-                                            .strokeBorder(PiDesign.Palette.hairline, lineWidth: 1)
-                                    }
-                                    .frame(height: 44)
-                                Text(swatch.name).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                section("Radii and elevation") {
-                    HStack(spacing: 10) {
-                        ForEach(Self.radii, id: \.name) { radius in
-                            Text(radius.name)
-                                .font(.caption2.monospaced())
-                                .frame(maxWidth: .infinity, minHeight: 56)
-                                .piSurface(radius.name == "window" ? .raised : .card, radius: radius.value)
-                        }
-                    }
-                }
-                section("Status") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(ToolStatus.allCases, id: \.self) { status in
-                            HStack(spacing: 8) {
-                                ToolStatusIcon(status: status)
-                                Text(status.label).font(PiDesign.Typeface.label)
-                            }
-                        }
-                    }
-                }
-                section("Shimmer") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "brain")
-                            ShimmerText(text: "Thinking")
-                        }
-                        .font(PiDesign.Typeface.label)
-                        .foregroundStyle(.secondary)
-                        .piChip()
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.mini)
-                            ShimmerText(text: "Working 12s · 3 steps")
-                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .font(PiDesign.Typeface.label)
-                        .foregroundStyle(.secondary)
-                        .piChip()
-                        HStack(spacing: 8) {
-                            Image(systemName: "hand.raised.fill").foregroundStyle(PiDesign.Palette.warning)
-                            Text("Waiting for you")
-                        }
-                        .font(PiDesign.Typeface.label)
-                        .piChip(tint: PiDesign.Palette.warning)
-                    }
-                }
-                section("Tool chips") {
-                    ToolChips(chips: [
-                        ("1", "web_search", .done),
-                        ("2", "web_fetch", .done),
-                        ("3", "ssh_exec", .running),
-                        ("4", "calendar_create_event", .waiting),
-                        ("5", "health_query", .failed),
-                    ])
-                }
-                section("Context cards") {
-                    ContextCards(sources: Self.sources)
-                }
-                section("Diff") {
-                    DiffView(Self.diff)
-                }
-                section("Records table") {
-                    ToolOutputView(output: Self.records, isError: false)
-                }
-                section("Markdown") {
-                    MarkdownText(source: Self.markdown)
-                }
-                section("Result card") {
-                    ResultCardShell(source: "Sample", symbol: "sparkles", tint: .indigo, title: "A result card", subtitle: "Header, share, expand", share: "Sample") { _ in
-                        Text("Apple tool results draw in this frame: Reminders, Calendar, Health, Location, Weather, Music, Web and Photos.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                section("Weather card") {
-                    if let weather = Self.weather { WeatherCard(value: weather) }
-                }
-                section("Music cards") {
-                    if let search = Self.musicSearch { MusicSearchCard(value: search) }
-                    if let playback = Self.musicPlayback { MusicPlaybackCard(value: playback) }
-                }
-                section("Pi's card") {
-                    // A card Pi designs (PiUI), drawn with the same tokens as the result card above.
-                    FramedSurface(spec: Self.piCard, family: .card, appearance: dark ? .dark : .light, data: ComponentSamples.data, fill: true)
-                }
-                section("Context meter") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        PiMeter(value: meter).frame(width: 120)
-                        Slider(value: $meter, in: 0 ... 1)
-                    }
-                }
-            }
-            .padding()
-        }
-        .navigationTitle("Chat Components")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(dark ? "Light" : "Dark", systemImage: dark ? "sun.max" : "moon") { dark.toggle() }
-            }
-        }
-        .environment(\.colorScheme, dark ? .dark : .light)
-        .background(dark ? Color.black : Color.white)
-        .onAppear { dark = systemScheme == .dark }
+    init(store: ChatStore, router: ChatRouter) {
+        self.store = store
+        self.router = router
+        super.init(nibName: nil, bundle: nil)
     }
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title.uppercased()).piKicker()
-            content()
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Chat Components"
+        navigationItem.largeTitleDisplayMode = .never
+        let scroll = UIScrollView()
+        scroll.alwaysBounceVertical = true
+        view.addFilling(scroll)
+        let stack = UIStackView(.vertical, spacing: 28, sections())
+        scroll.addSubview(stack, pinnedTo: scroll.contentLayoutGuide, insets: .init(top: 16, leading: 16, bottom: 16, trailing: 16))
+        stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32).isActive = true
+        // Opens in the system's appearance; the button switches.
+        dark = traitCollection.userInterfaceStyle == .dark
+    }
+
+    private func applyAppearance() {
+        overrideUserInterfaceStyle = dark ? .dark : .light
+        view.backgroundColor = dark ? .black : .white
+        let item = UIBarButtonItem(title: dark ? "Light" : "Dark", image: UIImage(systemName: dark ? "sun.max" : "moon"),
+                                   primaryAction: UIAction { [weak self] _ in self?.dark.toggle() })
+        navigationItem.rightBarButtonItem = item
+        piCard?.update(Self.piCardView(dark: dark))
+    }
+
+    // MARK: Sections
+
+    private func sections() -> [UIView] {
+        let piCard = HostingView(Self.piCardView(dark: dark))
+        piCard.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        self.piCard = piCard
+        let chips = ToolChipsView()
+        chips.set([
+            ("1", "web_search", .done),
+            ("2", "web_fetch", .done),
+            ("3", "ssh_exec", .running),
+            ("4", "calendar_create_event", .waiting),
+            ("5", "health_query", .failed),
+        ])
+        let context = ContextCardsView()
+        context.set(Self.sources)
+        let records = ToolOutputBlockView()
+        records.set(output: Self.records, isError: false)
+        let sample = ResultCardShellView(source: "Sample", symbol: "sparkles", tint: .systemIndigo, title: "A result card", subtitle: "Header, share, expand",
+                                         share: "Sample") { _ in
+            UILabel("Apple tool results draw in this frame: Reminders, Calendar, Health, Location, Weather, Music, Web and Photos.",
+                    font: .preferredFont(forTextStyle: .subheadline), color: .secondaryLabel, lines: 0)
         }
+        var music: [UIView] = []
+        if let search = Self.musicSearch { music.append(MusicSearchCardView(value: search)) }
+        if let playback = Self.musicPlayback { music.append(MusicPlaybackCardView(value: playback)) }
+        return [
+            section("Palette", [AdaptiveGridView(items: Self.swatches.map(Self.swatch), minimum: 92, spacing: 10)]),
+            section("Radii and elevation", [UIStackView(.horizontal, spacing: 10, distribution: .fillEqually, Self.radii.map(Self.radius))]),
+            section("Status", [UIStackView(.vertical, spacing: 8, alignment: .leading, ToolStatus.allCases.map { status in
+                UIStackView(.horizontal, spacing: 8, alignment: .center, [ToolStatusIconView(status: status), UILabel(status.label, font: PiDesign.UIType.label)])
+            })]),
+            section("Shimmer", [UIStackView(.vertical, spacing: 10, alignment: .leading, Self.shimmerChips())]),
+            section("Tool chips", [chips]),
+            section("Context cards", [context]),
+            section("Diff", [DiffBlockView(Self.diff)]),
+            section("Records table", [records]),
+            section("Markdown", [MarkdownView(source: Self.markdown)]),
+            section("Result card", [sample]),
+            section("Weather card", Self.weather.map { [WeatherCardView(value: $0)] } ?? []),
+            section("Music cards", music),
+            // A card Pi designs (PiUI), drawn with the same tokens as the result card above.
+            section("Pi's card", [piCard]),
+            section("Context meter", [Self.meter()]),
+        ]
+    }
+
+    private func section(_ title: String, _ views: [UIView]) -> UIView {
+        UIStackView(.vertical, spacing: 10, [UILabel.kicker(title.uppercased())] + views)
+    }
+
+    private static func piCardView(dark: Bool) -> FramedSurface {
+        FramedSurface(spec: piCard, family: .card, appearance: dark ? .dark : .light, data: ComponentSamples.data, fill: true)
+    }
+
+    private static func swatch(_ swatch: (name: String, color: UIColor)) -> UIView {
+        let fill = UIView()
+        fill.backgroundColor = swatch.color
+        fill.layer.cornerRadius = PiDesign.Radius.chip
+        fill.layer.cornerCurve = .continuous
+        fill.layer.borderWidth = 1
+        fill.size(height: 44)
+        fill.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: UIView, _) in
+            view.layer.borderColor = PiDesign.UIPalette.hairline.resolvedColor(with: view.traitCollection).cgColor
+        }
+        fill.layer.borderColor = PiDesign.UIPalette.hairline.cgColor
+        return UIStackView(.vertical, spacing: 6, [fill, UILabel(swatch.name, font: .monospaced(.caption2), color: .secondaryLabel)])
+    }
+
+    private static func radius(_ radius: (name: String, value: CGFloat)) -> UIView {
+        let surface = PiSurfaceView(elevation: radius.name == "window" ? .raised : .card, radius: radius.value)
+        let label = UILabel(radius.name, font: .monospaced(.caption2), alignment: .center)
+        surface.addFilling(label)
+        surface.heightAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
+        return surface
+    }
+
+    private static func shimmerChips() -> [UIView] {
+        let brain = UIImageView(symbol: "brain", style: .subheadline, color: .secondaryLabel)
+        let thinking = PiChipView(content: UIStackView(.horizontal, spacing: 8, alignment: .center, [brain, ShimmerLabel(text: "Thinking")]))
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        spinner.startAnimating()
+        spinner.size(width: 14, height: 14)
+        let chevron = UIImageView(symbol: "chevron.right", style: .caption2, weight: .semibold, color: .tertiaryLabel)
+        let working = PiChipView(content: UIStackView(.horizontal, spacing: 8, alignment: .center, [
+            spinner, ShimmerLabel(text: "Working 12s · 3 steps"), chevron,
+        ]))
+        let hand = UIImageView(symbol: "hand.raised.fill", style: .subheadline, color: PiDesign.UIPalette.warning)
+        let waiting = PiChipView(content: UIStackView(.horizontal, spacing: 8, alignment: .center, [hand, UILabel("Waiting for you", font: PiDesign.UIType.label)]),
+                                 tint: PiDesign.UIPalette.warning)
+        return [thinking, working, waiting]
+    }
+
+    private static func meter() -> UIView {
+        let meter = PiMeterView(value: 0.62)
+        meter.size(width: 120)
+        let slider = UISlider()
+        slider.value = 0.62
+        slider.addAction(UIAction { [weak meter, weak slider] _ in meter?.value = Double(slider?.value ?? 0) }, for: .valueChanged)
+        return UIStackView(.vertical, spacing: 10, [UIStackView(.horizontal, [meter, SpacerView()]), slider])
     }
 
     // MARK: Samples
 
-    private static let swatches: [(name: String, color: Color)] = [
-        ("surface", PiDesign.Palette.surface),
-        ("sunken", PiDesign.Palette.sunken),
-        ("raised", PiDesign.Palette.raised),
-        ("hairline", PiDesign.Palette.hairlineStrong),
-        ("accent", PiDesign.Palette.accent),
-        ("success", PiDesign.Palette.success),
-        ("warning", PiDesign.Palette.warning),
-        ("danger", PiDesign.Palette.danger),
+    private static let swatches: [(name: String, color: UIColor)] = [
+        ("surface", PiDesign.UIPalette.surface),
+        ("sunken", PiDesign.UIPalette.sunken),
+        ("raised", PiDesign.UIPalette.raised),
+        ("hairline", PiDesign.UIPalette.hairlineStrong),
+        ("accent", PiDesign.UIPalette.accent),
+        ("success", PiDesign.UIPalette.success),
+        ("warning", PiDesign.UIPalette.warning),
+        ("danger", PiDesign.UIPalette.danger),
     ]
 
     private static let radii: [(name: String, value: CGFloat)] = [
@@ -253,8 +257,39 @@ struct ChatComponentsGallery: View {
     """
 }
 
-// MIGRATION BRIDGE: replaced by the UIKit screen.
-final class ChatComponentsGalleryViewController: SwiftUIScreen {
-    init(store: ChatStore, router: ChatRouter) { super.init(router: router, ChatComponentsGallery()) }
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+/// Items in as many equal columns as fit at `minimum` wide (`LazyVGrid` with an adaptive column).
+private final class AdaptiveGridView: UIView {
+    private let items: [UIView]
+    private let minimum: CGFloat
+    private let spacing: CGFloat
+    private let rows: UIStackView
+    private var columns = 0
+
+    init(items: [UIView], minimum: CGFloat, spacing: CGFloat) {
+        self.items = items
+        self.minimum = minimum
+        self.spacing = spacing
+        rows = UIStackView(.vertical, spacing: spacing)
+        super.init(frame: .zero)
+        addFilling(rows)
+        arrange(columns: 3)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let fit = max(1, Int((bounds.width + spacing) / (minimum + spacing)))
+        if fit != columns { arrange(columns: fit) }
+    }
+
+    private func arrange(columns: Int) {
+        self.columns = columns
+        rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for start in stride(from: 0, to: items.count, by: columns) {
+            let row = Array(items[start ..< min(start + columns, items.count)])
+            let padding = (row.count ..< columns).map { _ in UIView() }
+            rows.addArrangedSubview(UIStackView(.horizontal, spacing: spacing, alignment: .top, distribution: .fillEqually, row + padding))
+        }
+    }
 }

@@ -2,12 +2,15 @@ import Charts
 import MapKit
 import PiUI
 import SwiftUI
+import UIKit
 
-// Native cards for Apple tool and web search results (weather in WeatherCard.swift, music in MusicCard.swift), drawn under a run's "Worked" row. They read the result's parsed output
-// (`cardTools` in js/src/app/display.ts); a result without one, or one that does not decode, shows no card.
+// Native cards for Apple tool and web search results (weather in WeatherCard.swift, music in MusicCard.swift, photos in
+// PhotosCard.swift), drawn under a run's "Worked" row. They read the result's parsed output (`cardTools` in
+// js/src/app/display.ts); a result without one, or one that does not decode, shows no card. UIKit throughout, except the
+// Health card's chart: Swift Charts has no UIKit API, so it is hosted.
 
 /// What a tool result shows as a card.
-enum ResultCardContent {
+enum ResultCardContent: Equatable {
     case reminders(title: String, [ReminderRow], truncated: Bool)
     case events(title: String, [EventRow], days: Bool)
     case location(LocationResult)
@@ -99,30 +102,42 @@ enum ResultCardContent {
     }
 }
 
-struct ResultCard: View {
-    let content: ResultCardContent
+/// A tool result's native card (reminders, events, a place, health, web results, photos, weather, music), filling the
+/// column. Setting the same content again keeps the card as it is.
+final class ResultCardView: UIView {
     let store: ChatStore
+    private(set) var content: ResultCardContent
+    private var card: UIView
 
-    var body: some View {
+    init(content: ResultCardContent, store: ChatStore) {
+        self.content = content
+        self.store = store
+        card = Self.card(content, store: store)
+        super.init(frame: .zero)
+        addFilling(card)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func set(_ content: ResultCardContent) {
+        guard content != self.content else { return }
+        self.content = content
+        card.removeFromSuperview()
+        card = Self.card(content, store: store)
+        addFilling(card)
+    }
+
+    private static func card(_ content: ResultCardContent, store: ChatStore) -> UIView {
         switch content {
-        case let .reminders(title, rows, truncated):
-            RemindersCard(title: title, rows: rows, truncated: truncated, store: store)
-        case let .events(title, rows, days):
-            EventsCard(title: title, rows: rows, days: days, store: store)
-        case let .location(value):
-            LocationCard(value: value)
-        case let .health(value):
-            HealthCard(value: value)
-        case let .web(value):
-            WebSearchCard(value: value)
-        case let .photos(value):
-            PhotosCard(value: value)
-        case let .weather(value):
-            WeatherCard(value: value)
-        case let .musicSearch(value):
-            MusicSearchCard(value: value)
-        case let .musicPlayback(value):
-            MusicPlaybackCard(value: value)
+        case let .reminders(title, rows, truncated): RemindersCardView(title: title, rows: rows, truncated: truncated, store: store)
+        case let .events(title, rows, days): EventsCardView(title: title, rows: rows, days: days, store: store)
+        case let .location(value): LocationCardView(value: value)
+        case let .health(value): HealthCardView(value: value)
+        case let .web(value): WebSearchCardView(value: value)
+        case let .photos(value): PhotosCardView(value: value)
+        case let .weather(value): WeatherCardView(value: value)
+        case let .musicSearch(value): MusicSearchCardView(value: value)
+        case let .musicPlayback(value): MusicPlaybackCardView(value: value)
         }
     }
 }
@@ -130,74 +145,123 @@ struct ResultCard: View {
 // MARK: Shell
 
 /// The frame every card shares: where it came from, a title, Share, and Expand when the content is cut short in the
-/// chat. `content(true)` is the expanded sheet's.
-struct ResultCardShell<Content: View>: View {
-    let source: String
-    let symbol: String
-    let tint: Color
-    let title: String
-    var subtitle: String?
-    let share: String
-    var expandable = false
-    @ViewBuilder let content: (_ expanded: Bool) -> Content
-    @State private var expanded = false
+/// chat. `content(true)` is the expanded sheet's; each call makes a new view, so content that follows the store reads
+/// it itself (in `updateProperties()`).
+final class ResultCardShellView: PiSurfaceView {
+    typealias Content = @MainActor (_ expanded: Bool) -> UIView
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            content(false)
-        }
-        .padding(PiDesign.Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .piSurface(.card, radius: PiDesign.Radius.card)
-        .sheet(isPresented: $expanded) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        header
-                        content(true)
-                    }
-                    .padding()
-                }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { expanded = false } }
-                }
-            }
-            .presentationDetents([.medium, .large])
-        }
+    private let source: String
+    private let symbol: String
+    private let tint: UIColor
+    private let title: String
+    private let subtitle: String?
+    private let share: String
+    private let expandable: Bool
+    private let content: Content
+    /// Share and Expand, hidden while the card is open in its sheet.
+    private var buttons: [UIView] = []
+
+    init(source: String, symbol: String, tint: UIColor, title: String, subtitle: String? = nil, share: String, expandable: Bool = false,
+         content: @escaping Content) {
+        self.source = source
+        self.symbol = symbol
+        self.tint = tint
+        self.title = title
+        self.subtitle = subtitle
+        self.share = share
+        self.expandable = expandable
+        self.content = content
+        super.init(elevation: .card, radius: PiDesign.Radius.card)
+        let stack = UIStackView(.vertical, spacing: 12, [header(expanded: false), content(false)])
+        let inset = PiDesign.Space.l
+        addSubview(stack, insets: .init(top: inset, leading: inset, bottom: inset, trailing: inset))
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
-                Label(source.uppercased(), systemImage: symbol)
-                    .piKicker(tint)
-                Text(title).font(.title3.weight(.semibold))
-                if let subtitle {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-            if !expanded {
-                ShareLink(item: share) {
-                    Image(systemName: "square.and.arrow.up").frame(width: 20, height: 20)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("Share")
-                if expandable {
-                    Button {
-                        expanded = true
-                    } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 20, height: 20)
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel("Expand")
-                }
-            }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func header(expanded: Bool) -> UIView {
+        let kicker = IconLabel(source.uppercased(), symbol: symbol, font: PiDesign.UIType.kicker, color: tint, spacing: 4)
+        kicker.label.attributedText = NSAttributedString(string: source.uppercased(), attributes: [
+            .kern: PiDesign.Typeface.kickerTracking, .font: PiDesign.UIType.kicker, .foregroundColor: tint,
+        ])
+        var texts: [UIView] = [kicker, UILabel(title, font: .preferred(.title3, weight: .semibold), lines: 0)]
+        if let subtitle {
+            texts.append(UILabel(subtitle, font: .preferredFont(forTextStyle: .subheadline), color: .secondaryLabel, lines: 0))
         }
-        .controlSize(.small)
+        var row: [UIView] = [UIStackView(.vertical, spacing: 3, alignment: .leading, texts), SpacerView()]
+        if !expanded {
+            let shareButton = Self.circleButton("square.and.arrow.up", label: "Share")
+            shareButton.addAction(UIAction { [weak self, weak shareButton] _ in
+                guard let self, let controller = owningViewController else { return }
+                ShareSheet.present([share], from: controller, source: shareButton)
+            }, for: .primaryActionTriggered)
+            buttons = [shareButton]
+            if expandable {
+                let expandButton = Self.circleButton("arrow.up.left.and.arrow.down.right", label: "Expand")
+                expandButton.addAction(UIAction { [weak self] _ in self?.expand() }, for: .primaryActionTriggered)
+                buttons.append(expandButton)
+            }
+            row += buttons
+        }
+        return UIStackView(.horizontal, spacing: 8, alignment: .top, row)
+    }
+
+    /// A small round Liquid Glass button with a symbol.
+    private static func circleButton(_ symbol: String, label: String) -> UIButton {
+        var config = UIButton.Configuration.glass()
+        config.image = UIImage(systemName: symbol)
+        config.preferredSymbolConfigurationForImage = .init(textStyle: .footnote)
+        config.buttonSize = .small
+        config.cornerStyle = .capsule
+        config.contentInsets = .init(top: 6, leading: 6, bottom: 6, trailing: 6)
+        let button = UIButton(configuration: config)
+        button.accessibilityLabel = label
+        button.size(width: 32, height: 32)
+        return button
+    }
+
+    private func expand() {
+        guard let presenter = owningViewController?.topPresented else { return }
+        let sheet = ResultCardSheetController(header: header(expanded: true), content: content(true)) { [weak self] in
+            self?.buttons.forEach { $0.isHidden = false }
+        }
+        let navigation = UINavigationController(rootViewController: sheet)
+        navigation.sheetPresentationController?.detents = [.medium(), .large()]
+        buttons.forEach { $0.isHidden = true }
+        presenter.present(navigation, animated: true)
+    }
+}
+
+/// A card opened in a sheet: its header and full content, scrolling, with Done.
+private final class ResultCardSheetController: UIViewController {
+    private let header: UIView
+    private let content: UIView
+    private let dismissed: () -> Void
+
+    init(header: UIView, content: UIView, dismissed: @escaping () -> Void) {
+        self.header = header
+        self.content = content
+        self.dismissed = dismissed
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        let scroll = UIScrollView()
+        scroll.alwaysBounceVertical = true
+        view.addFilling(scroll)
+        let stack = UIStackView(.vertical, spacing: 12, [header, content])
+        scroll.addSubview(stack, pinnedTo: scroll.contentLayoutGuide, insets: .init(top: 16, leading: 16, bottom: 16, trailing: 16))
+        stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32).isActive = true
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if navigationController?.isBeingDismissed ?? isBeingDismissed { dismissed() }
     }
 }
 
@@ -221,55 +285,95 @@ private struct RemindersResult: Decodable {
 
 private struct OneReminder: Decodable { let reminder: ReminderRow }
 
-struct RemindersCard: View {
-    let title: String
-    let rows: [ReminderRow]
-    let truncated: Bool
-    let store: ChatStore
-    private let shown = 6
+/// Reminders, grouped by list in the lists' colors; each can be ticked off (or back on) from the card.
+final class RemindersCardView: UIView {
+    private let rows: [ReminderRow]
+    private let store: ChatStore
+    static let shown = 6
 
-    var body: some View {
-        ResultCardShell(
+    init(title: String, rows: [ReminderRow], truncated: Bool, store: ChatStore) {
+        self.rows = rows
+        self.store = store
+        super.init(frame: .zero)
+        let shell = ResultCardShellView(
             source: "Reminders",
             symbol: "checklist",
-            tint: .orange,
+            tint: .systemOrange,
             title: title,
             subtitle: rows.count < 2 ? nil : "\(rows.count)\(truncated ? "+" : "") reminders",
-            share: rows.map { "• \($0.title)\(due($0).map { " (\($0))" } ?? "")" }.joined(separator: "\n"),
-            expandable: rows.count > shown
+            share: rows.map { "• \($0.title)\(Self.due($0).map { " (\($0))" } ?? "")" }.joined(separator: "\n"),
+            expandable: rows.count > Self.shown
         ) { expanded in
-            let visible = expanded ? rows : Array(rows.prefix(shown))
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(groups(visible), id: \.list) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        if showsLists {
-                            Text(group.list.uppercased())
-                                .font(.caption.weight(.bold))
-                                .tracking(1)
-                                .foregroundStyle(color(group.list))
-                        }
-                        ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
-                            reminder(row)
-                        }
-                    }
-                }
-                if rows.isEmpty {
-                    Text("No reminders.").foregroundStyle(.secondary)
-                } else if !expanded, rows.count > shown {
-                    Text("\(rows.count - shown) more").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
+            RemindersListView(title: title, rows: rows, expanded: expanded, store: store)
         }
-        .onAppear {
-            store.loadListColors()
-            store.loadReminderStates(rows.compactMap(\.id))
+        addFilling(shell)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        store.loadListColors()
+        store.loadReminderStates(rows.compactMap(\.id))
+    }
+
+    static func due(_ row: ReminderRow) -> String? { row.due.flatMap(ISODate.date).map { ISODate.relative($0) } }
+}
+
+/// A reminders card's rows, following the lists' colors and what was ticked off since.
+private final class RemindersListView: UIView {
+    private let store: ChatStore
+    private var headers: [(list: String, label: UILabel)] = []
+    private var rowViews: [ReminderRowView] = []
+
+    init(title: String, rows: [ReminderRow], expanded: Bool, store: ChatStore) {
+        self.store = store
+        super.init(frame: .zero)
+        let shown = RemindersCardView.shown
+        let visible = expanded ? rows : Array(rows.prefix(shown))
+        // List names head their rows unless there is one list and the title names it.
+        let showsLists = Set(rows.map { $0.list ?? "" }).count > 1 || !title.contains(rows.first?.list ?? "")
+        var views: [UIView] = []
+        for group in Self.groups(visible) {
+            var groupViews: [UIView] = []
+            if showsLists {
+                let label = UILabel.kicker(group.list.uppercased(), color: .systemOrange)
+                headers.append((group.list, label))
+                groupViews.append(label)
+            }
+            for row in group.rows {
+                let view = ReminderRowView(row: row) { [weak store] done in
+                    guard let store, let id = row.id else { return }
+                    Task { await store.setReminder(id, done: !done) }
+                }
+                rowViews.append(view)
+                groupViews.append(view)
+            }
+            views.append(UIStackView(.vertical, spacing: 8, groupViews))
+        }
+        if rows.isEmpty {
+            views.append(UILabel("No reminders.", color: .secondaryLabel))
+        } else if !expanded, rows.count > shown {
+            views.append(UILabel("\(rows.count - shown) more", font: .preferredFont(forTextStyle: .footnote), color: .secondaryLabel))
+        }
+        addFilling(UIStackView(.vertical, spacing: 10, views))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let colors = store.listColors?.reminders
+        let done = store.reminderDone
+        for header in headers { header.label.textColor = colors?[header.list] ?? .systemOrange }
+        for view in rowViews {
+            let row = view.row
+            view.update(done: row.id.flatMap { done[$0] } ?? row.completed ?? false, color: colors?[row.list ?? ""] ?? .systemOrange)
         }
     }
 
-    /// List names head their rows unless there is one list and the title names it.
-    private var showsLists: Bool { Set(rows.map { $0.list ?? "" }).count > 1 || !title.contains(rows.first?.list ?? "") }
-
-    private func groups(_ rows: [ReminderRow]) -> [(list: String, rows: [ReminderRow])] {
+    private static func groups(_ rows: [ReminderRow]) -> [(list: String, rows: [ReminderRow])] {
         var order: [String] = []
         var byList: [String: [ReminderRow]] = [:]
         for row in rows {
@@ -279,58 +383,115 @@ struct RemindersCard: View {
         }
         return order.map { ($0, byList[$0]!) }
     }
+}
 
-    private func color(_ list: String) -> Color { store.listColors?.reminders[list].map { Color(uiColor: $0) } ?? .orange }
+/// A reminder: its check, title (with priority marks) and due date; a menu to tick it or copy its title.
+private final class ReminderRowView: UIView, UIContextMenuInteractionDelegate {
+    let row: ReminderRow
+    private let check = SymbolControl(style: .title3)
+    private let titleLabel = UILabel(lines: 0)
+    private let dueLabel = UILabel(font: .preferredFont(forTextStyle: .subheadline), lines: 0)
+    private var done: Bool?
+    private var color: UIColor = .systemOrange
+    private let toggle: (_ done: Bool) -> Void
 
-    private func done(_ row: ReminderRow) -> Bool { row.id.flatMap { store.reminderDone[$0] } ?? row.completed ?? false }
-
-    private func toggle(_ row: ReminderRow, done: Bool) {
-        guard let id = row.id else { return }
-        Task { await store.setReminder(id, done: !done) }
+    init(row: ReminderRow, toggle: @escaping (_ done: Bool) -> Void) {
+        self.row = row
+        self.toggle = toggle
+        super.init(frame: .zero)
+        check.isEnabled = row.id != nil
+        check.addAction(UIAction { [weak self] _ in self?.toggle(self?.done ?? false) }, for: .primaryActionTriggered)
+        var texts: [UIView] = [titleLabel]
+        if RemindersCardView.due(row) != nil { texts.append(dueLabel) }
+        let stack = UIStackView(.horizontal, spacing: 12, alignment: .firstBaseline, [check, UIStackView(.vertical, spacing: 2, texts)])
+        addFilling(stack)
+        addInteraction(UIContextMenuInteraction(delegate: self))
+        update(done: row.completed ?? false, color: color)
     }
 
-    @ViewBuilder private func reminder(_ row: ReminderRow) -> some View {
-        let done = done(row)
-        let overdue = !done && (row.due.flatMap(ISODate.date).map { $0 < .now } ?? false)
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button {
-                toggle(row, done: done)
-            } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(done ? color(row.list ?? "") : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func update(done: Bool, color: UIColor) {
+        guard done != self.done || color != self.color else { return }
+        let changed = self.done != nil && done != self.done
+        self.done = done
+        self.color = color
+        check.set(done ? "checkmark.circle.fill" : "circle", tint: done ? color : .secondaryLabel, animated: changed)
+        check.accessibilityLabel = done ? "Mark not done" : "Mark done"
+        let render = { [self] in
+            let text = NSMutableAttributedString()
+            let font = UIFont.preferredFont(forTextStyle: .body)
+            if let marks = Self.priorityMarks(row.priority) {
+                text.append(NSAttributedString(string: marks, attributes: [.font: font.bold(), .foregroundColor: UIColor.systemOrange]))
             }
-            .buttonStyle(.plain)
-            .disabled(row.id == nil)
-            .accessibilityLabel(done ? "Mark not done" : "Mark done")
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(priorityMarks(row.priority))\(row.title)")
-                    .strikethrough(done)
-                    .foregroundStyle(done ? .secondary : .primary)
-                if let due = due(row) {
-                    Text(due).font(.subheadline).foregroundStyle(overdue ? .red : .secondary)
-                }
-            }
-            Spacer(minLength: 0)
+            text.append(NSAttributedString(string: row.title, attributes: [.font: font, .foregroundColor: done ? UIColor.secondaryLabel : .label]))
+            if done { text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 0, length: text.length)) }
+            titleLabel.attributedText = text
+            let overdue = !done && (row.due.flatMap(ISODate.date).map { $0 < .now } ?? false)
+            dueLabel.text = RemindersCardView.due(row)
+            dueLabel.textColor = overdue ? .systemRed : .secondaryLabel
         }
-        .contentShape(.rect)
-        .contextMenu {
+        if changed, !UIAccessibility.isReduceMotionEnabled {
+            UIView.transition(with: self, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction], animations: render)
+        } else {
+            render()
+        }
+    }
+
+    private static func priorityMarks(_ priority: Int?) -> String? {
+        guard let priority, priority > 0 else { return nil }
+        return priority < 5 ? "!!! " : priority == 5 ? "!! " : "! "
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            guard let self else { return nil }
+            let done = done ?? false
+            var actions: [UIMenuElement] = []
             if row.id != nil {
-                Button(done ? "Mark not done" : "Mark done", systemImage: done ? "circle" : "checkmark.circle") { toggle(row, done: done) }
+                actions.append(UIAction(title: done ? "Mark not done" : "Mark done", image: UIImage(systemName: done ? "circle" : "checkmark.circle")) { [weak self] _ in
+                    self?.toggle(done)
+                })
             }
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.title }
-        }
-        .animation(.snappy, value: done)
+            let title = row.title
+            actions.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = title })
+            return UIMenu(children: actions)
+        })
+    }
+}
+
+/// A plain button showing one symbol, which changes with the symbol's replace effect. Aligns on the symbol's baseline.
+final class SymbolControl: UIControl {
+    let imageView = UIImageView()
+
+    init(style: UIFont.TextStyle) {
+        super.init(frame: .zero)
+        imageView.preferredSymbolConfiguration = .init(textStyle: style)
+        imageView.adjustsImageSizeForAccessibilityContentSizeCategory = true
+        imageView.hugging(.horizontal).hugging(.vertical)
+        addFilling(imageView)
+        isAccessibilityElement = true
+        accessibilityTraits = .button
     }
 
-    private func priorityMarks(_ priority: Int?) -> Text {
-        guard let priority, priority > 0 else { return Text("") }
-        let marks = priority < 5 ? "!!! " : priority == 5 ? "!! " : "! "
-        return Text(marks).foregroundStyle(.orange).bold()
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var forFirstBaselineLayout: UIView { imageView }
+    override var forLastBaselineLayout: UIView { imageView }
+
+    func set(_ symbol: String, tint: UIColor, animated: Bool) {
+        imageView.tintColor = tint
+        guard let image = UIImage(systemName: symbol) else { return }
+        if animated { imageView.setSymbolImage(image, contentTransition: .replace) } else { imageView.image = image }
     }
 
-    private func due(_ row: ReminderRow) -> String? { row.due.flatMap(ISODate.date).map { ISODate.relative($0) } }
+    override var isHighlighted: Bool {
+        didSet { imageView.alpha = isHighlighted ? 0.6 : 1 }
+    }
+
+    override var isEnabled: Bool {
+        didSet { accessibilityTraits = isEnabled ? .button : [.button, .notEnabled] }
+    }
 }
 
 // MARK: Calendar
@@ -351,64 +512,41 @@ private struct EventsResult: Decodable {
 
 private struct OneEvent: Decodable { let event: EventRow }
 
-struct EventsCard: View {
-    let title: String
-    let rows: [EventRow]
-    /// The range spans days: rows are grouped under each day.
-    let days: Bool
-    let store: ChatStore
-    private let shown = 6
+/// Events with their calendars' colors; grouped under each day when the range spans days.
+final class EventsCardView: UIView {
+    private let store: ChatStore
+    static let shown = 6
 
-    var body: some View {
-        ResultCardShell(
+    init(title: String, rows: [EventRow], days: Bool, store: ChatStore) {
+        self.store = store
+        super.init(frame: .zero)
+        let time = { (row: EventRow) in Self.time(row, days: days, title: title) }
+        let shell = ResultCardShellView(
             source: "Calendar",
             symbol: "calendar",
-            tint: .red,
+            tint: .systemRed,
             title: title,
             subtitle: rows.count < 2 ? nil : "\(rows.count) events",
             share: rows.map { "• \($0.title), \(time($0))" }.joined(separator: "\n"),
-            expandable: rows.count > shown
+            expandable: rows.count > Self.shown
         ) { expanded in
-            let visible = expanded ? rows : Array(rows.prefix(shown))
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(visible.enumerated()), id: \.offset) { index, row in
-                    if days, let day = day(row), index == 0 || self.day(visible[index - 1]) != day {
-                        Text(day.uppercased()).font(.caption.weight(.bold)).tracking(1).foregroundStyle(.secondary).padding(.top, index == 0 ? 0 : 4)
-                    }
-                    event(row)
-                }
-                if rows.isEmpty {
-                    Text("No events.").foregroundStyle(.secondary)
-                } else if !expanded, rows.count > shown {
-                    Text("\(rows.count - shown) more").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
+            EventsListView(rows: rows, days: days, expanded: expanded, store: store, time: time)
         }
-        .onAppear { store.loadListColors() }
+        addFilling(shell)
     }
 
-    private func event(_ row: EventRow) -> some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(store.listColors?.calendars[row.calendar ?? ""].map { Color(uiColor: $0) } ?? .red)
-                .frame(width: 4)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).font(.body.weight(.medium))
-                Text([time(row), row.location].compactMap(\.self).joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-        }
-        .fixedSize(horizontal: false, vertical: true)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { store.loadListColors() }
     }
 
-    private func day(_ row: EventRow) -> String? {
+    static func day(_ row: EventRow) -> String? {
         ISODate.date(row.start).map { Calendar.current.isDateInToday($0) ? "Today" : $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
     }
 
-    private func time(_ row: EventRow) -> String {
+    private static func time(_ row: EventRow, days: Bool, title: String) -> String {
         if row.allDay == true { return "All day" }
         guard let start = ISODate.date(row.start) else { return row.start }
         let startText = days || title.contains("Added") ? ISODate.relative(start) : start.formatted(date: .omitted, time: .shortened)
@@ -417,10 +555,53 @@ struct EventsCard: View {
     }
 }
 
+/// An events card's rows, each with a bar in its calendar's color.
+private final class EventsListView: UIView {
+    private let store: ChatStore
+    private var bars: [(calendar: String, bar: UIView)] = []
+
+    init(rows: [EventRow], days: Bool, expanded: Bool, store: ChatStore, time: (EventRow) -> String) {
+        self.store = store
+        super.init(frame: .zero)
+        let shown = EventsCardView.shown
+        let visible = expanded ? rows : Array(rows.prefix(shown))
+        let stack = UIStackView(.vertical, spacing: 10)
+        for (index, row) in visible.enumerated() {
+            if days, let day = EventsCardView.day(row), index == 0 || EventsCardView.day(visible[index - 1]) != day {
+                if let previous = stack.arrangedSubviews.last { stack.setCustomSpacing(14, after: previous) }
+                stack.addArrangedSubview(UILabel.kicker(day.uppercased()))
+            }
+            let bar = UIView()
+            bar.layer.cornerRadius = 2
+            bar.layer.cornerCurve = .continuous
+            bar.size(width: 4)
+            bars.append((row.calendar ?? "", bar))
+            let title = UILabel(row.title, font: .preferred(.body, weight: .medium), lines: 0)
+            let detail = UILabel([time(row), row.location].compactMap(\.self).joined(separator: " · "),
+                                 font: .preferredFont(forTextStyle: .subheadline), color: .secondaryLabel, lines: 2)
+            stack.addArrangedSubview(UIStackView(.horizontal, spacing: 10, alignment: .fill, [bar, UIStackView(.vertical, spacing: 2, [title, detail])]))
+        }
+        if rows.isEmpty {
+            stack.addArrangedSubview(UILabel("No events.", color: .secondaryLabel))
+        } else if !expanded, rows.count > shown {
+            stack.addArrangedSubview(UILabel("\(rows.count - shown) more", font: .preferredFont(forTextStyle: .footnote), color: .secondaryLabel))
+        }
+        addFilling(stack)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func updateProperties() {
+        super.updateProperties()
+        let colors = store.listColors?.calendars
+        for (calendar, bar) in bars { bar.backgroundColor = colors?[calendar] ?? .systemRed }
+    }
+}
+
 // MARK: Location
 
-struct LocationResult: Decodable {
-    struct Place: Decodable {
+struct LocationResult: Decodable, Equatable {
+    struct Place: Decodable, Equatable {
         let name: String?
         let address: String?
         let city: String?
@@ -440,45 +621,55 @@ struct LocationResult: Decodable {
     }
 }
 
-struct LocationCard: View {
-    let value: LocationResult
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        ResultCardShell(
+/// Where the device is: a map with a marker (one to pan and zoom in the sheet), the address, and Open in Maps.
+final class LocationCardView: UIView {
+    init(value: LocationResult) {
+        super.init(frame: .zero)
+        let shell = ResultCardShellView(
             source: "Location",
             symbol: "location.fill",
-            tint: .blue,
+            tint: .systemBlue,
             title: value.place?.name ?? value.place?.city ?? "Current location",
             subtitle: value.place?.name == nil ? nil : value.place?.city,
             share: [value.place?.address, value.mapsURL?.absoluteString].compactMap(\.self).joined(separator: "\n")
         ) { expanded in
-            VStack(alignment: .leading, spacing: 10) {
-                Map(
-                    initialPosition: .region(.init(center: value.coordinate, latitudinalMeters: max((value.accuracyMeters ?? 100) * 6, 600), longitudinalMeters: max((value.accuracyMeters ?? 100) * 6, 600))),
-                    interactionModes: expanded ? .all : []
-                ) {
-                    Marker(value.place?.name ?? "Here", coordinate: value.coordinate)
-                }
-                .frame(height: expanded ? 360 : 170)
-                .clipShape(.rect(cornerRadius: PiDesign.Radius.control + 2, style: .continuous))
-                if let address = value.place?.address {
-                    Label(address, systemImage: "mappin.and.ellipse").font(.subheadline)
-                }
-                if let url = value.mapsURL {
-                    Button("Open in Maps", systemImage: "map") { openURL(url) }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.small)
-                }
-            }
+            Self.content(value, expanded: expanded)
         }
+        addFilling(shell)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func content(_ value: LocationResult, expanded: Bool) -> UIView {
+        let map = MKMapView()
+        let span = max((value.accuracyMeters ?? 100) * 6, 600)
+        map.setRegion(MKCoordinateRegion(center: value.coordinate, latitudinalMeters: span, longitudinalMeters: span), animated: false)
+        map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: MKMapViewDefaultAnnotationViewReuseIdentifier)
+        let marker = MKPointAnnotation()
+        marker.coordinate = value.coordinate
+        marker.title = value.place?.name ?? "Here"
+        map.addAnnotation(marker)
+        map.isUserInteractionEnabled = expanded
+        map.layer.cornerRadius = PiDesign.Radius.control + 2
+        map.layer.cornerCurve = .continuous
+        map.clipsToBounds = true
+        map.size(height: expanded ? 360 : 170)
+        var views: [UIView] = [map]
+        if let address = value.place?.address {
+            views.append(IconLabel(address, symbol: "mappin.and.ellipse", font: .preferredFont(forTextStyle: .subheadline), lines: 0))
+        }
+        if let url = value.mapsURL {
+            let button = UIButton.glass("Open in Maps", symbol: "map", prominent: true, size: .small) { ChatRouter.openLink(url) }
+            views.append(UIStackView(.horizontal, [button, SpacerView()]))
+        }
+        return UIStackView(.vertical, spacing: 10, views)
     }
 }
 
 // MARK: Health
 
-struct HealthResult: Decodable {
-    struct Bucket: Decodable {
+struct HealthResult: Decodable, Equatable {
+    struct Bucket: Decodable, Equatable {
         let start: String
         let sum: Double?
         let average: Double?
@@ -525,41 +716,42 @@ struct HealthResult: Decodable {
     }
 }
 
-struct HealthCard: View {
-    let value: HealthResult
-
-    var body: some View {
+/// A Health metric over a range: the total (or average) large, and a bar chart of the buckets (Swift Charts, hosted).
+final class HealthCardView: UIView {
+    init(value: HealthResult) {
+        super.init(frame: .zero)
         let total = value.total
-        ResultCardShell(
+        let shell = ResultCardShellView(
             source: "Health",
             symbol: "heart.fill",
-            tint: .pink,
+            tint: .systemPink,
             title: value.name,
-            subtitle: subtitle,
+            subtitle: Self.subtitle(value),
             share: "\(value.name): \(total.map(value.format) ?? "no data")"
         ) { expanded in
-            VStack(alignment: .leading, spacing: 10) {
-                if let total, value.note == nil {
-                    Text(value.format(total)).font(.system(size: 40, weight: .semibold, design: .rounded)).contentTransition(.numericText())
-                }
-                if let note = value.note {
-                    Text(note).font(.subheadline).foregroundStyle(.secondary)
-                } else if value.buckets.count > 1 {
-                    Chart(Array(value.buckets.enumerated()), id: \.offset) { _, bucket in
-                        if let date = bucket.date, let y = bucket.value {
-                            BarMark(x: .value("Time", date, unit: value.interval == "hour" ? .hour : .day), y: .value(value.name, y))
-                                .foregroundStyle(.pink.gradient)
-                                .cornerRadius(3)
-                        }
-                    }
-                    .chartYAxis { AxisMarks(position: .leading) }
-                    .frame(height: expanded ? 260 : 130)
-                }
+            var views: [UIView] = []
+            if let total, value.note == nil {
+                let font = UIFont.systemFont(ofSize: 40, weight: .semibold)
+                let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: 40) } ?? font
+                views.append(UILabel(value.format(total), font: rounded))
             }
+            if let note = value.note {
+                views.append(UILabel(note, font: .preferredFont(forTextStyle: .subheadline), color: .secondaryLabel, lines: 0))
+            } else if value.buckets.count > 1 {
+                let height: CGFloat = expanded ? 260 : 130
+                let chart = HostingView(HealthChart(value: value, height: height))
+                chart.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                chart.size(height: height)
+                views.append(chart)
+            }
+            return UIStackView(.vertical, spacing: 10, views)
         }
+        addFilling(shell)
     }
 
-    private var subtitle: String? {
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func subtitle(_ value: HealthResult) -> String? {
         let dates = value.buckets.compactMap(\.date)
         guard let first = dates.first else { return nil }
         let summed = value.buckets.contains { $0.sum != nil || $0.hoursAsleep != nil }
@@ -570,9 +762,27 @@ struct HealthCard: View {
     }
 }
 
+/// The Health card's bars. Swift Charts has no UIKit API, so this one chart stays SwiftUI, hosted in the card.
+private struct HealthChart: View {
+    let value: HealthResult
+    let height: CGFloat
+
+    var body: some View {
+        Chart(Array(value.buckets.enumerated()), id: \.offset) { _, bucket in
+            if let date = bucket.date, let y = bucket.value {
+                BarMark(x: .value("Time", date, unit: value.interval == "hour" ? .hour : .day), y: .value(value.name, y))
+                    .foregroundStyle(Color.pink.gradient)
+                    .cornerRadius(3)
+            }
+        }
+        .chartYAxis { AxisMarks(position: .leading) }
+        .frame(height: height)
+    }
+}
+
 // MARK: Web
 
-struct WebSearchResult: Decodable {
+struct WebSearchResult: Decodable, Equatable {
     struct Row: Decodable, Hashable {
         let title: String
         let url: String
@@ -586,52 +796,49 @@ struct WebSearchResult: Decodable {
     let results: [Row]
 }
 
-struct WebSearchCard: View {
-    let value: WebSearchResult
-    @Environment(\.openURL) private var openURL
+/// Web search results: each a link with its site and date (and, in the sheet, its snippet).
+final class WebSearchCardView: UIView {
     private static let collapsed = 4
 
-    var body: some View {
-        ResultCardShell(
+    init(value: WebSearchResult) {
+        super.init(frame: .zero)
+        let shell = ResultCardShellView(
             source: "Web",
             symbol: "globe",
-            tint: .teal,
+            tint: .systemTeal,
             title: value.query,
             subtitle: [value.results.count == 1 ? "1 result" : "\(value.results.count) results", value.provider].compactMap(\.self).joined(separator: " · "),
             share: value.results.map { "\($0.title)\n\($0.url)" }.joined(separator: "\n\n"),
             expandable: value.results.count > Self.collapsed
         ) { expanded in
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(expanded ? value.results : Array(value.results.prefix(Self.collapsed)), id: \.self) { row in
-                    Button {
-                        if let url = URL(string: row.url) { openURL(url) }
-                    } label: {
-                        result(row, expanded: expanded)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            let rows = (expanded ? value.results : Array(value.results.prefix(Self.collapsed))).map { Self.result($0, expanded: expanded) }
+            return UIStackView(.vertical, spacing: 12, rows)
         }
+        addFilling(shell)
     }
 
-    private func result(_ row: WebSearchResult.Row, expanded: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(source(row)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(row.title.isEmpty ? row.url : row.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.tint)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-            if expanded, let snippet = row.snippet, !snippet.isEmpty {
-                Text(snippet).font(.caption).foregroundStyle(.secondary).lineLimit(4)
-            }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func result(_ row: WebSearchResult.Row, expanded: Bool) -> UIView {
+        let title = row.title.isEmpty ? row.url : row.title
+        var views: [UIView] = [
+            UILabel(source(row), font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel),
+            UILabel(title, font: .preferred(.subheadline, weight: .semibold), color: .tintColor, lines: 2),
+        ]
+        if expanded, let snippet = row.snippet, !snippet.isEmpty {
+            views.append(UILabel(snippet, font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel, lines: 4))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
+        let control = TapRowControl(content: UIStackView(.vertical, spacing: 2, views)) {
+            if let url = URL(string: row.url) { ChatRouter.openLink(url) }
+        }
+        control.accessibilityLabel = title
+        control.accessibilityValue = source(row)
+        control.accessibilityTraits = [.button, .link]
+        return control
     }
 
     /// "Earendil · Jun 1, 2026": the site, or the link's host, and the date when it parses.
-    private func source(_ row: WebSearchResult.Row) -> String {
+    private static func source(_ row: WebSearchResult.Row) -> String {
         let site = row.site ?? URL(string: row.url)?.host()
         let date = row.date.flatMap(ISODate.date)?.formatted(.dateTime.month(.abbreviated).day().year())
         return [site, date].compactMap(\.self).joined(separator: " · ")
