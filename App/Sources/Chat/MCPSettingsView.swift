@@ -1,36 +1,76 @@
 import AuthenticationServices
 import PiRuntime
-import SwiftUI
+import UIKit
+
+/// Settings › MCP Servers: the user's servers and the way to add one.
+final class MCPServersSettingsViewController: FormViewController {
+    let store: ChatStore
+    let router: ChatRouter
+
+    init(store: ChatStore, router: ChatRouter) {
+        self.store = store
+        self.router = router
+        super.init()
+        title = "MCP Servers"
+        navigationItem.largeTitleDisplayMode = .never
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func sections() -> [FormSection] {
+        let servers: [FormRow] = store.mcpServers.map { server in
+            let status = store.mcpStatuses[server.id]
+            return .custom(id: "server.\(server.id)", action: { [weak self] in self?.open(server) }, make: { MCPServerRowView() }, update: { row in
+                row.set(server: server, status: status)
+            })
+        }
+        let add = FormRow.text("Add Server", symbol: "plus", tint: .tintColor, accessory: .disclosure, id: "add") { [weak self] in self?.open(nil) }
+            .identifier("settings.mcp.add")
+        return [FormSection(id: "servers", footer: """
+            Tools from MCP servers that speak Streamable HTTP. Tokens stay in the Keychain and go only to their server's host; servers that ask you \
+            to sign in use OAuth. Pi asks before tools that change things; a server's tool approvals are on its page.
+            """, rows: servers + [add])]
+    }
+
+    private func open(_ server: MCPServer?) {
+        navigationController?.pushViewController(MCPServerViewController(store: store, server: server), animated: true)
+    }
+}
 
 /// A server in Settings' list: name, host and state.
-struct MCPServerRow: View {
-    let server: MCPServer
-    let status: MCPStatus?
+final class MCPServerRowView: UIView {
+    private let dot = UIImageView(symbol: "circle.fill", pointSize: 8)
+    private let name = UILabel(nil)
+    private let detail = UILabel(font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel)
 
-    var body: some View {
-        HStack {
-            Image(systemName: "circle.fill")
-                .font(.system(size: 8))
-                .foregroundStyle(color)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(server.name)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
+    init() {
+        super.init(frame: .zero)
+        dot.isAccessibilityElement = false
+        let text = UIStackView(.vertical, spacing: 2, alignment: .leading, [name, detail])
+        addFilling(UIStackView(.horizontal, spacing: 8, alignment: .center, [dot, text]))
+        isAccessibilityElement = true
     }
 
-    private var color: Color {
-        guard server.enabled else { return .gray }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func set(server: MCPServer, status: MCPStatus?) {
+        name.text = server.name
+        detail.text = Self.detail(server, status)
+        dot.tintColor = Self.color(server, status)
+        accessibilityLabel = "\(server.name), \(detail.text ?? "")"
+    }
+
+    private static func color(_ server: MCPServer, _ status: MCPStatus?) -> UIColor {
+        guard server.enabled else { return .systemGray }
         switch status?.state {
-        case "ok": return .green
-        case "unreachable": return .orange
-        case .some: return .red
-        case nil: return .secondary
+        case "ok": return .systemGreen
+        case "unreachable": return .systemOrange
+        case .some: return .systemRed
+        case nil: return .secondaryLabel
         }
     }
 
-    private var detail: String {
+    private static func detail(_ server: MCPServer, _ status: MCPStatus?) -> String {
         guard server.enabled else { return "Off" }
         let tools = server.toolCount == 1 ? "1 tool" : "\(server.toolCount) tools"
         switch status?.state {
@@ -44,13 +84,9 @@ struct MCPServerRow: View {
 
 /// Adds a server (`server` nil) or edits one: address, auth (a token, or signing in with OAuth), VPN, and its tools'
 /// approvals.
-struct MCPServerView: View {
-    @Bindable var store: ChatStore
-    let server: MCPServer?
-
-    enum Auth: String, CaseIterable, Identifiable {
+final class MCPServerViewController: FormViewController {
+    enum Auth: String, CaseIterable {
         case none, oauth, bearer, header
-        var id: String { rawValue }
         var title: String {
             switch self {
             case .none: "None"
@@ -62,24 +98,36 @@ struct MCPServerView: View {
         var usesToken: Bool { self == .bearer || self == .header }
     }
 
-    @State private var name = ""
-    @State private var url = ""
-    @State private var auth = Auth.bearer
-    @State private var header = "X-API-Key"
-    @State private var token = ""
-    @State private var needsVpn = true
+    let store: ChatStore
+    let server: MCPServer?
+
+    private var name = "" { didSet { reload() } }
+    private var url = "" {
+        didSet {
+            if url != oldValue, !vpnTouched, let host = parsed?.host() { needsVpn = MCPServer.isPrivate(host: host) }
+            reload()
+        }
+    }
+    private var auth = Auth.bearer { didSet { reload() } }
+    private var header = "X-API-Key" { didSet { reload() } }
+    private var token = "" { didSet { reload() } }
+    private var needsVpn = true { didSet { reload() } }
     /// Whether the user set "Needs VPN" themselves; until then it follows the URL's host.
-    @State private var vpnTouched = false
-    @State private var enabled = true
-    @State private var saving = false
-    @State private var confirmingRemove = false
-    @State private var loaded = false
-    @State private var signingIn = false
-    @State private var signInError: String?
-    /// A new server whose sign-in failed: the view stays as its edit view, with the error.
-    @State private var addedID: String?
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    private var vpnTouched = false
+    private var enabled = true { didSet { reload() } }
+    private var saving = false { didSet { reload() } }
+    private var signingIn = false { didSet { reload() } }
+    private var signInError: String? { didSet { reload() } }
+    /// A new server whose sign-in failed: the screen stays as its edit screen, with the error.
+    private var addedID: String? { didSet { reload() } }
+
+    init(store: ChatStore, server: MCPServer?) {
+        self.store = store
+        self.server = server
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var current: MCPServer? { (server?.id ?? addedID).flatMap { id in store.mcpServers.first { $0.id == id } } }
     private var status: MCPStatus? { current.flatMap { store.mcpStatuses[$0.id] } }
@@ -96,140 +144,123 @@ struct MCPServerView: View {
         return !auth.usesToken || !token.isEmpty || hasToken
     }
 
-    var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $name, prompt: Text("Home Assistant"))
-                TextField("URL", text: $url, prompt: Text("http://100.64.0.2:8123/api/mcp"))
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onChange(of: url) {
-                        if !vpnTouched, let host = parsed?.host() { needsVpn = MCPServer.isPrivate(host: host) }
-                    }
-                    .accessibilityIdentifier("mcp.url")
-            } footer: {
-                Text("The server's Streamable HTTP endpoint. Servers that only run over stdio need a bridge on another machine first.")
-            }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        load()
+    }
 
-            Section {
-                Picker("Auth", selection: $auth) {
-                    ForEach(Auth.allCases) { Text($0.title).tag($0) }
-                }
-                if auth == .header {
-                    TextField("Header", text: $header)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                if auth.usesToken {
-                    SecureField(hasToken ? "Saved; type to replace" : "Token", text: $token)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("mcp.token")
-                }
-            } footer: {
-                if auth == .bearer {
-                    Text("Sent as “Authorization: Bearer <token>”, only to this URL's host. For Home Assistant, a long-lived access token from your profile.")
-                } else if auth == .header {
-                    Text("Sent as “\(header): <token>”, only to this URL's host.")
-                } else if auth == .oauth {
-                    Text("For servers that ask you to sign in, such as hosted ones. Pi registers itself with the server's sign-in service, you sign in on its page, and Pi keeps the sign-in fresh. The server must use HTTPS.")
-                }
-            }
+    override func updateProperties() {
+        super.updateProperties()
+        title = current?.name ?? "Add MCP server"
+    }
 
-            Section {
-                Toggle("Needs VPN", isOn: Binding(get: { needsVpn }, set: { needsVpn = $0; vpnTouched = true }))
-                if current != nil { Toggle("On", isOn: $enabled) }
-            } footer: {
-                Text("A server only reachable over Tailscale or sing-box. When it can't be reached and the VPN looks off, Pi warns you in the chat, or with a notification when a scheduled task needed it.")
-            }
-
-            Section {
-                Button {
-                    Task { await save() }
-                } label: {
-                    if saving { ProgressView() } else { Text(saveTitle) }
-                }
-                .disabled(!canSave)
-                .accessibilityIdentifier("mcp.save")
-            }
-
-            if let current {
-                Section {
-                    LabeledContent("State", value: stateText)
-                    if let error = status?.error {
-                        Text(error).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                    if let date = status?.date {
-                        LabeledContent("Checked", value: date.formatted(date: .omitted, time: .shortened))
-                    }
-                    if let serverName = current.serverName {
-                        LabeledContent("Server", value: serverName)
-                    }
-                    Button("Check again") { Task { await store.refreshMCP([current.id]) } }
-                        .disabled(!current.enabled)
-                } header: {
-                    Text("Connection")
-                } footer: {
-                    if !store.vpnUp && current.needsVpn { Text("No VPN tunnel is up on this iPhone.") }
-                }
-
-                if current.usesOAuth {
-                    let signedIn = store.mcpSignedIn.contains(current.id)
-                    Section {
-                        LabeledContent("Account", value: signedIn ? "Signed in" : "Not signed in")
-                        Button {
-                            Task { await signIn(current.id) }
-                        } label: {
-                            if signingIn { ProgressView() } else { Text(signedIn ? "Sign in again" : "Sign in") }
-                        }
-                        .disabled(signingIn || !current.enabled)
-                        .accessibilityIdentifier("mcp.signIn")
-                        if signedIn {
-                            Button("Sign out", role: .destructive) { Task { await store.signOutMCP(current.id) } }
-                                .disabled(signingIn)
-                        }
-                        if let signInError {
-                            Text(signInError).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                        }
-                    } header: {
-                        Text("Sign-in")
-                    } footer: {
-                        Text("Signing out forgets Pi's tokens and its registration with the server. To revoke Pi's access everywhere, remove it in your account on the server's site too.")
-                    }
-                }
-
-                let tools = store.tools.filter { $0.server == current.id }
-                if !tools.isEmpty {
-                    Section {
-                        ForEach(tools) { tool in
-                            ToolPolicyPicker(store: store, tool: tool, title: String(tool.name.dropFirst("mcp__\(current.id)__".count)))
-                        }
-                    } header: {
-                        Text("Tools")
-                    } footer: {
-                        Text("Tools the server marks read-only run without asking; the others ask first.")
-                    }
-                }
-
-                Section {
-                    Button("Remove server", role: .destructive) { confirmingRemove = true }
-                }
-            }
+    override func sections() -> [FormSection] {
+        var sections = [
+            FormSection(id: "address", footer: "The server's Streamable HTTP endpoint. Servers that only run over stdio need a bridge on another machine first.", rows: [
+                IntegrationsUI.field(.textField(id: "name", placeholder: "Home Assistant", text: name) { [weak self] in self?.name = $0 }, label: "Name"),
+                IntegrationsUI.field(.textField(id: "url", placeholder: "http://100.64.0.2:8123/api/mcp", text: url, keyboard: .URL, autocapitalization: .none,
+                                                autocorrection: false) { [weak self] in self?.url = $0 }, label: "URL", identifier: "mcp.url"),
+            ]),
+            authSection,
+            FormSection(id: "vpn", footer: """
+                A server only reachable over Tailscale or sing-box. When it can't be reached and the VPN looks off, Pi warns you in the chat, or with a \
+                notification when a scheduled task needed it.
+                """, rows: [
+                .toggle("Needs VPN", isOn: needsVpn) { [weak self] in
+                    self?.needsVpn = $0
+                    self?.vpnTouched = true
+                },
+            ] + (current != nil ? [.toggle("On", isOn: enabled) { [weak self] in self?.enabled = $0 }] : [])),
+            FormSection(id: "save", rows: [
+                .text(saveTitle, color: .tintColor, accessory: saving ? .spinner : .none, id: "save") { [weak self] in
+                    Task { await self?.save() }
+                }.enabled(canSave).identifier("mcp.save"),
+            ]),
+        ]
+        guard let current else { return sections }
+        sections.append(connectionSection(current))
+        if current.usesOAuth { sections.append(signInSection(current)) }
+        let prefix = "mcp__\(current.id)__"
+        let tools = store.tools.filter { $0.server == current.id }
+        if !tools.isEmpty {
+            sections.append(FormSection(header: "Tools", footer: "Tools the server marks read-only run without asking; the others ask first.", rows: tools.map { tool in
+                MCPToolPolicyRowView.row(store: store, tool: tool, title: String(tool.name.dropFirst(prefix.count)))
+            }))
         }
-        .navigationTitle(current?.name ?? "Add MCP server")
-        .confirmationDialog("Remove \(current?.name ?? "this server")?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                guard let id = current?.id else { return }
-                Task {
-                    await store.removeMCPServer(id)
-                    dismiss()
-                }
-            }
-        } message: {
-            Text("Its tools and saved token or sign-in are removed. Conversations keep what the tools returned.")
+        sections.append(FormSection(id: "remove", rows: [
+            .button("Remove server", role: .destructive) { [weak self] in self?.confirmRemove() },
+        ]))
+        return sections
+    }
+
+    private var authSection: FormSection {
+        var rows: [FormRow] = [
+            .picker("Auth", options: Auth.allCases.map { FormOption(id: $0.rawValue, title: $0.title) }, selection: auth.rawValue) { [weak self] in
+                self?.auth = Auth(rawValue: $0) ?? .none
+            },
+        ]
+        if auth == .header {
+            rows.append(.textField(id: "header", placeholder: "Header", text: header, autocapitalization: .none, autocorrection: false) { [weak self] in
+                self?.header = $0
+            })
         }
-        .onAppear(perform: load)
+        if auth.usesToken {
+            let placeholder = hasToken ? "Saved; type to replace" : "Token"
+            rows.append(IntegrationsUI.field(.textField(id: "token", placeholder: placeholder, text: token, secure: true, autocapitalization: .none,
+                                                        autocorrection: false) { [weak self] in self?.token = $0 }, identifier: "mcp.token"))
+        }
+        let footer: FormText? = switch auth {
+        case .bearer: "Sent as “Authorization: Bearer <token>”, only to this URL's host. For Home Assistant, a long-lived access token from your profile."
+        case .header: .plain("Sent as “\(header): <token>”, only to this URL's host.")
+        case .oauth: """
+            For servers that ask you to sign in, such as hosted ones. Pi registers itself with the server's sign-in service, you sign in on its page, \
+            and Pi keeps the sign-in fresh. The server must use HTTPS.
+            """
+        case .none: nil
+        }
+        return FormSection(id: "auth", footer: footer, rows: rows)
+    }
+
+    private func connectionSection(_ current: MCPServer) -> FormSection {
+        var rows: [FormRow] = [.value("State", stateText)]
+        if let error = status?.error {
+            rows.append(IntegrationsUI.selectable(id: "error", text: error, font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel))
+        }
+        if let date = status?.date {
+            rows.append(.value("Checked", date.formatted(date: .omitted, time: .shortened)))
+        }
+        if let serverName = current.serverName {
+            rows.append(.value("Server", serverName))
+        }
+        rows.append(.button("Check again") { [weak self] in
+            guard let self else { return }
+            Task { await self.store.refreshMCP([current.id]) }
+        }.enabled(current.enabled))
+        let footer: FormText? = !store.vpnUp && current.needsVpn ? "No VPN tunnel is up on this iPhone." : nil
+        return FormSection(header: "Connection", footer: footer, rows: rows)
+    }
+
+    private func signInSection(_ current: MCPServer) -> FormSection {
+        let signedIn = store.mcpSignedIn.contains(current.id)
+        var rows: [FormRow] = [
+            .value("Account", signedIn ? "Signed in" : "Not signed in"),
+            .text(signedIn ? "Sign in again" : "Sign in", color: .tintColor, accessory: signingIn ? .spinner : .none, id: "signIn") { [weak self] in
+                Task { await self?.signIn(current.id) }
+            }.enabled(!signingIn && current.enabled).identifier("mcp.signIn"),
+        ]
+        if signedIn {
+            rows.append(.button("Sign out", role: .destructive) { [weak self] in
+                guard let self else { return }
+                Task { await self.store.signOutMCP(current.id) }
+            }.enabled(!signingIn))
+        }
+        if let signInError {
+            rows.append(IntegrationsUI.selectable(id: "signInError", text: signInError, font: .preferredFont(forTextStyle: .caption1), color: .systemRed))
+        }
+        return FormSection(header: "Sign-in", footer: """
+            Signing out forgets Pi's tokens and its registration with the server. To revoke Pi's access everywhere, remove it in your account on the \
+            server's site too.
+            """, rows: rows)
     }
 
     private var stateText: String {
@@ -243,9 +274,26 @@ struct MCPServerView: View {
         }
     }
 
+    private var saveTitle: String {
+        if current == nil { return auth == .oauth ? "Add and sign in" : "Add and connect" }
+        return "Save and connect"
+    }
+
+    private func confirmRemove() {
+        IntegrationsUI.confirm(
+            "Remove \(current?.name ?? "this server")?",
+            message: "Its tools and saved token or sign-in are removed. Conversations keep what the tools returned.",
+            button: "Remove", from: self
+        ) { [weak self] in
+            guard let self, let id = self.current?.id else { return }
+            Task {
+                await self.store.removeMCPServer(id)
+                self.navigationController?.popViewController(animated: true)
+            }
+        }
+    }
+
     private func load() {
-        guard !loaded else { return }
-        loaded = true
         guard let server = current else { return }
         name = server.name
         url = server.url
@@ -283,27 +331,24 @@ struct MCPServerView: View {
         await store.saveMCPServer(updated, token: newToken.isEmpty ? nil : newToken)
         // An OAuth server that isn't signed in signs in at once, or it has no tools to offer.
         if updated.usesOAuth, updated.enabled, !store.mcpSignedIn.contains(updated.id), !(await signIn(updated.id)) {
-            // Stay, as the new server's edit view, so the error shows and Sign in can be tried again.
+            // Stay, as the new server's edit screen, so the error shows and Sign in can be tried again.
             addedID = updated.id
             return
         }
-        // A new server's view becomes its edit view: go back to the list, where it now shows.
-        if server == nil { dismiss() }
-    }
-
-    private var saveTitle: String {
-        if current == nil { return auth == .oauth ? "Add and sign in" : "Add and connect" }
-        return "Save and connect"
+        // A new server's screen becomes its edit screen: go back to the list, where it now shows.
+        if server == nil { navigationController?.popViewController(animated: true) }
     }
 
     /// Whether the user is signed in afterwards; false also when they closed the page.
     @discardableResult
     private func signIn(_ id: String) async -> Bool {
+        // The page shows over this screen's window (or the app's, if the screen has left it).
+        guard let anchor = view.window ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return false }
         signingIn = true
         signInError = nil
         defer { signingIn = false }
         do {
-            try await store.signInMCP(id, session: webAuthenticationSession)
+            try await store.signInMCP(id, anchor: anchor)
             return true
         } catch ASWebAuthenticationSessionError.canceledLogin {
             // The user closed the page.
@@ -311,5 +356,52 @@ struct MCPServerView: View {
             signInError = String(describing: error)
         }
         return false
+    }
+}
+
+/// An MCP tool's approval policy: its name without the server prefix, the description's first line, and Allow, Ask or
+/// Never in a menu (Ask in orange).
+final class MCPToolPolicyRowView: UIView {
+    private let name = UILabel(font: .monospaced(.body))
+    private let detail = UILabel(font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel)
+    private let policy: UIButton = {
+        var config = UIButton.Configuration.plain()
+        config.indicator = .popup
+        config.contentInsets = .zero
+        let button = UIButton(configuration: config)
+        button.showsMenuAsPrimaryAction = true
+        button.hugging(.horizontal)
+        return button
+    }()
+
+    init() {
+        super.init(frame: .zero)
+        name.lineBreakMode = .byTruncatingMiddle
+        let text = UIStackView(.vertical, spacing: 2, alignment: .fill, [name, detail])
+        addFilling(UIStackView(.horizontal, spacing: 12, alignment: .center, [text, policy]))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The row for `tool` in a form.
+    @MainActor
+    static func row(store: ChatStore, tool: ToolInfo, title: String) -> FormRow {
+        .custom(id: "tool.\(tool.name)", make: { MCPToolPolicyRowView() }, update: { view in view.set(store: store, tool: tool, title: title) })
+            .identifier("tool.\(tool.name)")
+    }
+
+    func set(store: ChatStore, tool: ToolInfo, title: String) {
+        name.text = title
+        detail.text = tool.description
+        policy.configuration?.title = ToolPolicy.name(tool.policy)
+        policy.configuration?.baseForegroundColor = tool.policy == "ask" ? .systemOrange : .secondaryLabel
+        policy.accessibilityLabel = title
+        policy.accessibilityValue = ToolPolicy.name(tool.policy)
+        let name = tool.name
+        policy.menu = UIMenu(options: .singleSelection, children: ToolPolicy.all.map { option in
+            UIAction(title: ToolPolicy.name(option), subtitle: ToolPolicy.explanation(option), state: option == tool.policy ? .on : .off) { _ in
+                Task { await store.setPolicy(option, for: name) }
+            }
+        })
     }
 }

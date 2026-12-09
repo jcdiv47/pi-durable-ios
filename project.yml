@@ -92,6 +92,13 @@ targets:
         # documents for, so builds skip the export compliance questions.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        # One window, drawn by UIKit: SceneDelegate sets up the chat (or an M0 mode's screen).
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
         # All four, as iOS asks; PiAppDelegate keeps the app in portrait.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -181,7 +188,6 @@ targets:
     sources: [Share/Sources, Shared/Attachments]
     dependencies:
       - package: PiUI
-      - sdk: SwiftUI.framework
       - sdk: PDFKit.framework
     settings:
       base:

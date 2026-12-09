@@ -6,7 +6,6 @@ import PiAppleTools
 import PiRuntime
 import PiSSH
 import PiUI
-import SwiftUI
 import UIKit
 
 /// The chat app's state and the only owner of the Harness in chat mode. JS events arrive on the main
@@ -127,7 +126,7 @@ final class ChatStore {
     /// result's snapshot.
     private(set) var reminderDone: [String: Bool] = [:]
     /// Reminder lists' and calendars' colors by title, read when a card first needs them.
-    private(set) var listColors: (reminders: [String: Color], calendars: [String: Color])?
+    private(set) var listColors: (reminders: [String: UIColor], calendars: [String: UIColor])?
 
     /// Where `web_search` searches: `off`, `deepseek`, `brave`, or `scripted` (offline, debug builds).
     var searchProvider: String {
@@ -137,7 +136,7 @@ final class ChatStore {
         }
     }
 
-    /// Where links in the chat open: Pi's browser, pushed on the chat (`BrowserView`), or the default browser.
+    /// Where links in the chat open: Pi's browser, pushed on the chat (`BrowserViewController`), or the default browser.
     var openLinksInApp: Bool {
         didSet { settings.set(openLinksInApp, forKey: "openLinksInApp") }
     }
@@ -845,16 +844,16 @@ final class ChatStore {
         let callbackScheme: String
     }
 
-    /// Signs in to an OAuth server: pi-mcp finds its authorization server and registers Pi there, `session` shows the
-    /// sign-in page, and the page's redirect finishes it. Throws what went wrong, for the server's page; a sign-in the
-    /// user cancels throws `ASWebAuthenticationSessionError.canceledLogin`.
-    func signInMCP(_ id: String, session: WebAuthenticationSession) async throws {
+    /// Signs in to an OAuth server: pi-mcp finds its authorization server and registers Pi there, a web authentication
+    /// session over `anchor` shows the sign-in page, and the page's redirect finishes it. Throws what went wrong, for the
+    /// server's page; a sign-in the user cancels throws `ASWebAuthenticationSessionError.canceledLogin`.
+    func signInMCP(_ id: String, anchor: ASPresentationAnchor) async throws {
         guard let harness else { throw JSRuntimeError("Pi isn't open yet.") }
         let status: MCPStatus?
         do {
             let page: SignInPage = try await harness.call("PiRuntime.mcpBeginSignIn", [id])
             guard let url = URL(string: page.url) else { throw JSRuntimeError("The server's sign-in page has a bad address.") }
-            let callback = try await session.authenticate(using: url, callback: .customScheme(page.callbackScheme), additionalHeaderFields: [:])
+            let callback = try await WebSignIn.authenticate(url: url, callbackScheme: page.callbackScheme, anchor: anchor)
             status = try await harness.call("PiRuntime.mcpFinishSignIn", [id, callback.absoluteString])
         } catch {
             if (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin { report("MCP sign-in", error) }
@@ -1349,7 +1348,7 @@ final class ChatStore {
     func loadListColors() {
         guard listColors == nil else { return }
         let colors = appleTools.listColors()
-        listColors = (colors.reminders.mapValues { Color(cgColor: $0) }, colors.calendars.mapValues { Color(cgColor: $0) })
+        listColors = (colors.reminders.mapValues { UIColor(cgColor: $0) }, colors.calendars.mapValues { UIColor(cgColor: $0) })
     }
 
     /// A reminder row in a widget: EventKit only, no Pi. Completing is idempotent, so a repeated delivery is harmless.
@@ -1438,7 +1437,7 @@ final class ChatStore {
         if visibleConversation == id { visibleConversation = nil }
     }
 
-    func scenePhaseChanged(from old: ScenePhase, to new: ScenePhase) {
+    func scenePhaseChanged(from old: AppScenePhase, to new: AppScenePhase) {
         switch new {
         case .inactive where old == .active:
             let titles = busyConversations.map { id in meta(id)?.title ?? "Conversation \(id)" }
@@ -1557,5 +1556,41 @@ final class ChatStore {
             diagnostics.record("info", "app", "Imported the \(provider) key into the Keychain")
         }
         #endif
+    }
+}
+
+/// A web sign-in page (`ASWebAuthenticationSession`) over a window, as an async call that returns the redirect.
+@MainActor
+final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private let anchor: ASPresentationAnchor
+
+    private init(anchor: ASPresentationAnchor) {
+        self.anchor = anchor
+    }
+
+    static func authenticate(url: URL, callbackScheme: String, anchor: ASPresentationAnchor) async throws -> URL {
+        let provider = WebSignIn(anchor: anchor)
+        return try await withCheckedThrowingContinuation { continuation in
+            var session: ASWebAuthenticationSession?
+            session = ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme)) { callback, error in
+                // The session and its provider stay alive until the page is done, then go.
+                session = nil
+                _ = provider
+                if let callback {
+                    continuation.resume(returning: callback)
+                } else {
+                    continuation.resume(throwing: error ?? ASWebAuthenticationSessionError(.canceledLogin))
+                }
+            }
+            session?.presentationContextProvider = provider
+            if session?.start() != true {
+                session = nil
+                continuation.resume(throwing: ASWebAuthenticationSessionError(.presentationContextInvalid))
+            }
+        }
+    }
+
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated { anchor }
     }
 }

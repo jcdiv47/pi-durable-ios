@@ -103,7 +103,7 @@ struct DisplayAttachment: Decodable, Hashable {
     var url: String?
     var title: String?
 
-    var look: AttachmentChip.Look {
+    var look: AttachmentLook {
         switch kind {
         case "image": return .image(file: file ?? "")
         case "link":
@@ -111,7 +111,7 @@ struct DisplayAttachment: Decodable, Hashable {
             return .link(title: title ?? link.host() ?? "Link", url: link)
         default:
             let size = length.map { $0 >= 1000 ? "\($0 / 1000)k characters" : "\($0) characters" } ?? ""
-            return .text(title: name ?? "Text", detail: name == nil ? AttachmentChip.Look.preview(preview ?? "") : size)
+            return .text(title: name ?? "Text", detail: name == nil ? AttachmentLook.preview(preview ?? "") : size)
         }
     }
 }

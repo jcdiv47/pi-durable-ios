@@ -1,91 +1,87 @@
 import Photos
 import PiAppleTools
-import SwiftUI
 import UIKit
 
 /// Settings › Photo Search: how much of the library the on-device index covers, and
 /// indexing now, stopping, or deleting the index. Builds without the model in the app download it here
 /// (`ClipModelDownload`).
-struct PhotoSearchSettingsView: View {
-    @State private var status: PhotoIndex.Status?
-    @State private var download: ClipModelDownload.State?
-    @State private var confirmDelete = false
-    @State private var confirmRemoveModel = false
+final class PhotoSearchSettingsViewController: FormViewController {
+    private var status: PhotoIndex.Status? { didSet { if status != oldValue { reload() } } }
+    private var download: ClipModelDownload.State? { didSet { if download != oldValue { reload() } } }
     /// Built into the app by scripts/fetch-mobileclip.sh: nothing to download or remove.
     private let bundled = ClipModelFiles.bundled() != nil
+    /// Refreshes the progress once a second while the page is open (PhotoIndex and the download aren't observable).
+    private var polling: Task<Void, Never>?
 
-    var body: some View {
-        Form {
-            Section {
-                if let status {
-                    LabeledContent("Model", value: model(status))
-                    LabeledContent("Photos Access", value: access)
-                    LabeledContent("Indexed") {
-                        if let total = status.total {
-                            Text("\(status.indexed.formatted()) of \(total.formatted())")
-                        } else {
-                            Text(status.indexed.formatted())
-                        }
-                    }
-                    if let total = status.total, total > 0, status.indexed < total {
-                        ProgressView(value: Double(status.indexed), total: Double(total))
-                    }
-                } else {
-                    ProgressView()
-                }
-            } footer: {
-                Text("Ask Pi to find a photo by what it shows, like \u{201C}the whiteboard from Tuesday\u{201D}. Pi indexes your photos on this iPhone, while the app is open and overnight while it charges. Pi's model only gets the matches' dates; you see the photos.")
-            }
+    init() {
+        super.init()
+        title = "Photo Search"
+    }
 
-            if !bundled, let download {
-                modelSection(download)
-            }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-            if let status {
-                Section {
-                    if !status.authorized {
-                        Button("Allow Photos Access") {
-                            Task {
-                                _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-                                await PhotoIndex.shared.startIndexing()
-                                await refresh()
-                            }
-                        }
-                    } else if status.running {
-                        Button("Stop Indexing") { Task { await PhotoIndex.shared.stop(); await refresh() } }
-                    } else {
-                        Button("Index Now") { Task { await PhotoIndex.shared.startIndexing(); await refresh() } }
-                            .disabled(!status.modelInstalled)
-                    }
-                    Button("Delete Index", role: .destructive) { confirmDelete = true }
-                        .disabled(status.indexed == 0)
-                }
-            }
-        }
-        .navigationTitle("Photo Search")
-        .confirmationDialog("Delete the photo index?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete Index", role: .destructive) { Task { try? await PhotoIndex.shared.deleteIndex(); await refresh() } }
-        } message: {
-            Text("Your photos stay as they are. Pi indexes them again the next time it searches.")
-        }
-        .confirmationDialog("Remove the model?", isPresented: $confirmRemoveModel, titleVisibility: .visible) {
-            Button("Remove Model", role: .destructive) {
-                Task {
-                    await PhotoIndex.shared.unloadModel()
-                    try? await ClipModelDownload.shared.remove()
-                    await refresh()
-                }
-            }
-        } message: {
-            Text("Photo search stops working until you download it again. The index is kept.")
-        }
-        .task {
-            // Progress while the page is open.
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        polling?.cancel()
+        polling = Task { [weak self] in
             while !Task.isCancelled {
-                await refresh()
+                await self?.refresh()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        polling?.cancel()
+        polling = nil
+    }
+
+    override func sections() -> [FormSection] {
+        var sections: [FormSection] = []
+        var rows: [FormRow] = []
+        if let status {
+            rows.append(.value("Model", model(status)))
+            rows.append(.value("Photos Access", access))
+            rows.append(.value("Indexed", status.total.map { "\(status.indexed.formatted()) of \($0.formatted())" } ?? status.indexed.formatted()))
+            if let total = status.total, total > 0, status.indexed < total {
+                rows.append(.settingsProgress(id: "progress", fraction: Double(status.indexed) / Double(total)))
+            }
+        } else {
+            rows.append(.settingsProgress(id: "loading", fraction: nil))
+        }
+        sections.append(FormSection(id: "status", footer: "Ask Pi to find a photo by what it shows, like \u{201C}the whiteboard from Tuesday\u{201D}. Pi indexes your photos on this iPhone, while the app is open and overnight while it charges. Pi's model only gets the matches' dates; you see the photos.",
+                                    rows: rows))
+
+        if !bundled, let download {
+            sections.append(modelSection(download))
+        }
+
+        if let status {
+            var actions: [FormRow] = []
+            if !status.authorized {
+                actions.append(.button("Allow Photos Access") { [weak self] in
+                    Task {
+                        _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                        await PhotoIndex.shared.startIndexing()
+                        await self?.refresh()
+                    }
+                })
+            } else if status.running {
+                actions.append(.button("Stop Indexing") { [weak self] in Task { await PhotoIndex.shared.stop(); await self?.refresh() } })
+            } else {
+                actions.append(FormRow.button("Index Now") { [weak self] in Task { await PhotoIndex.shared.startIndexing(); await self?.refresh() } }
+                    .enabled(status.modelInstalled))
+            }
+            actions.append(FormRow.button("Delete Index", role: .destructive) { [weak self] in
+                self?.confirmDestructive("Delete the photo index?", message: "Your photos stay as they are. Pi indexes them again the next time it searches.",
+                                         button: "Delete Index") { [weak self] in
+                    Task { try? await PhotoIndex.shared.deleteIndex(); await self?.refresh() }
+                }
+            }.enabled(status.indexed > 0))
+            sections.append(FormSection(id: "actions", rows: actions))
+        }
+        return sections
     }
 
     private var access: String {
@@ -97,30 +93,37 @@ struct PhotoSearchSettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private func modelSection(_ download: ClipModelDownload.State) -> some View {
-        Section {
-            switch download {
-            case .notDownloaded, .failed:
-                Button("Download Model (\(size(ClipModelDownload.totalBytes)))") { Task { await install() } }
-            case let .downloading(received, total), let .waitingForWiFi(received, total):
-                ProgressView(value: Double(received), total: Double(total))
-                Button("Cancel Download", role: .cancel) { Task { await ClipModelDownload.shared.cancel() } }
-            case .installing:
-                ProgressView()
-            case .installed:
-                Button("Remove Model", role: .destructive) { confirmRemoveModel = true }
-            }
-        } footer: {
-            switch download {
-            case let .failed(message):
-                Text("The download stopped: \(message) Downloading again keeps what already arrived.")
-            case .installed:
-                Text("MobileCLIP-S2 runs on this iPhone. Removing it frees \(size(ClipModelDownload.totalBytes)).")
-            default:
-                Text("Photo search needs MobileCLIP-S2 from Hugging Face, downloaded once over Wi-Fi. It goes on while you use other apps; Pi installs it the next time it’s open.")
-            }
+    private func modelSection(_ download: ClipModelDownload.State) -> FormSection {
+        var rows: [FormRow] = []
+        switch download {
+        case .notDownloaded, .failed:
+            rows.append(.button("Download Model (\(size(ClipModelDownload.totalBytes)))") { [weak self] in Task { await self?.install() } })
+        case let .downloading(received, total), let .waitingForWiFi(received, total):
+            rows.append(.settingsProgress(id: "download", fraction: total > 0 ? Double(received) / Double(total) : 0))
+            rows.append(.button("Cancel Download") { Task { await ClipModelDownload.shared.cancel() } })
+        case .installing:
+            rows.append(.settingsProgress(id: "installing", fraction: nil))
+        case .installed:
+            rows.append(.button("Remove Model", role: .destructive) { [weak self] in
+                self?.confirmDestructive("Remove the model?", message: "Photo search stops working until you download it again. The index is kept.",
+                                         button: "Remove Model") { [weak self] in
+                    Task {
+                        await PhotoIndex.shared.unloadModel()
+                        try? await ClipModelDownload.shared.remove()
+                        await self?.refresh()
+                    }
+                }
+            })
         }
+        let footer: String = switch download {
+        case let .failed(message):
+            "The download stopped: \(message) Downloading again keeps what already arrived."
+        case .installed:
+            "MobileCLIP-S2 runs on this iPhone. Removing it frees \(size(ClipModelDownload.totalBytes))."
+        default:
+            "Photo search needs MobileCLIP-S2 from Hugging Face, downloaded once over Wi-Fi. It goes on while you use other apps; Pi installs it the next time it’s open."
+        }
+        return FormSection(id: "model", footer: .plain(footer), rows: rows)
     }
 
     private func model(_ status: PhotoIndex.Status) -> String {

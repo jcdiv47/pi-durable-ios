@@ -1,185 +1,282 @@
 import PiUI
-import SwiftUI
+import UIKit
 
 /// Surfaces on the Home Screen and Lock Screen, and the generativity dial (a debug setting).
-struct SurfacesView: View {
-    @Bindable var store: ChatStore
-    @Binding var path: [Route]
+final class SurfacesViewController: FormViewController {
+    let store: ChatStore
+    private weak var router: ChatRouter?
+    private let refresh = UIRefreshControl()
 
-    var body: some View {
-        Form {
-            Section {
-                if store.published.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Nothing published yet. Ask Pi to design a widget, then add the Pi widget to your Home Screen or Lock Screen and choose it in the widget's settings.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Button("Design a Widget", systemImage: "square.and.pencil") {
-                            Task { await store.compose("Make a Home Screen widget that shows ") }
-                        }
-                        .buttonStyle(.glassProminent)
-                    }
-                    .padding(.vertical, 4)
-                }
-                ForEach(store.published) { entry in
-                    NavigationLink(value: Route.surface(entry.publishedId)) {
-                        PublishedRow(entry: entry, store: store)
-                    }
-                    .swipeActions {
-                        Button("Remove", systemImage: "rectangle.badge.minus", role: .destructive) {
-                            Task { await store.unpublish(entry.publishedId) }
-                        }
-                    }
-                }
-            } header: {
-                Text("Published")
-            }
+    init(store: ChatStore, router: ChatRouter) {
+        self.store = store
+        self.router = router
+        super.init(appearance: .insetGrouped)
+        title = "Widgets"
+    }
 
-            Section {
-                NavigationLink(value: Route.gallery) { SettingsRow("Component Gallery", systemImage: "square.grid.3x3.fill", tint: .blue) }
-                NavigationLink(value: Route.tuning) { SettingsRow("Design Tuning", systemImage: "slider.horizontal.3", tint: .gray) }
-                NavigationLink(value: Route.chatComponents) { SettingsRow("Chat Components", systemImage: "bubble.left.and.text.bubble.right.fill", tint: .indigo) }
-            } footer: {
-                Text("Every component Pi can use, in each size, and what the log of Pi's designs says about the levels below. Chat Components shows the pieces the conversation itself is drawn with.")
-            }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-            Section {
-                ForEach(SurfaceFamily.allCases) { family in
-                    Picker(selection: Binding(get: { store.dial.level(family) }, set: { store.dial.set($0, for: family) })) {
-                        ForEach(DialLevel.allCases, id: \.self) { level in
-                            Text("\(level.rawValue) · \(level.name)").tag(level)
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(family.displayName)
-                            if store.dial.level(family) != GenerativityDial.defaults[family] {
-                                Text("Default \(GenerativityDial.defaults[family]?.name ?? "")").font(.caption2).foregroundStyle(.orange)
-                            }
-                        }
-                    }
-                }
-                Button("Reset to defaults") { store.dial = GenerativityDial() }
-                    .disabled(store.dial == GenerativityDial())
-            } header: {
-                Text("Design level (debug)")
-            } footer: {
-                Text("How freely Pi designs each surface: 0 picks a preset, 1 arranges components, 2 adds small custom layouts, 3 builds custom layouts. Applies from the next tool call; published widgets keep their design.")
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        refresh.on(.valueChanged) { [weak self] in
+            guard let self else { return }
+            Task {
+                await self.store.refreshPublished()
+                await self.store.refreshSurfaceData(force: true)
+                self.refresh.endRefreshing()
             }
         }
-        .navigationTitle("Widgets")
+        collectionView.refreshControl = refresh
+        // The thumbnails follow the appearance.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (controller: SurfacesViewController, _) in controller.reload() }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
         // The thumbnails draw native and $doc values too.
-        .task {
+        Task {
             await store.refreshPublished()
             await store.refreshSurfaceData()
         }
-        .refreshable {
-            await store.refreshPublished()
-            await store.refreshSurfaceData(force: true)
+    }
+
+    override func sections() -> [FormSection] {
+        [published, tools, dial]
+    }
+
+    private var published: FormSection {
+        var rows: [FormRow] = []
+        if store.published.isEmpty {
+            rows.append(.custom(id: "empty", make: { [store] () -> UIStackView in
+                let text = UILabel("Nothing published yet. Ask Pi to design a widget, then add the Pi widget to your Home Screen or Lock Screen and choose it in the widget's settings.",
+                                   font: .preferredFont(forTextStyle: .callout), color: .secondaryLabel, lines: 0)
+                let button = UIButton.glass("Design a Widget", symbol: "square.and.pencil", prominent: true) {
+                    Task { await store.compose("Make a Home Screen widget that shows ") }
+                }
+                let stack = UIStackView(.vertical, spacing: 12, alignment: .leading, [text, button])
+                stack.isLayoutMarginsRelativeArrangement = true
+                stack.directionalLayoutMargins = .init(top: 4, leading: 0, bottom: 4, trailing: 0)
+                return stack
+            }))
         }
+        let data = store.surfaceData
+        let appearance: SurfaceAppearance = traitCollection.userInterfaceStyle == .dark ? .dark : .light
+        for entry in store.published {
+            let remove = UIContextualAction(style: .destructive, title: "Remove") { [store] _, _, done in
+                Task { await store.unpublish(entry.publishedId) }
+                done(true)
+            }
+            remove.image = UIImage(systemName: "rectangle.badge.minus")
+            rows.append(FormRow.custom(id: "published.\(entry.publishedId)", action: { [weak self] in self?.router?.push(.surface(entry.publishedId)) },
+                                       make: { PublishedRowView() }, update: { $0.set(entry, data: data, appearance: appearance) })
+                .swipe([remove]))
+        }
+        return FormSection(header: "Published", rows: rows)
+    }
+
+    private var tools: FormSection {
+        FormSection(id: "tools", footer: "Every component Pi can use, in each size, and what the log of Pi's designs says about the levels below. Chat Components shows the pieces the conversation itself is drawn with.", rows: [
+            .navigation("Component Gallery", icon: FormIcon("square.grid.3x3.fill", .systemBlue)) { [weak self] in self?.router?.push(.gallery) },
+            .navigation("Design Tuning", icon: FormIcon("slider.horizontal.3", .systemGray)) { [weak self] in self?.router?.push(.tuning) },
+            .navigation("Chat Components", icon: FormIcon("bubble.left.and.text.bubble.right.fill", .systemIndigo)) { [weak self] in
+                self?.router?.push(.chatComponents)
+            },
+        ])
+    }
+
+    private var dial: FormSection {
+        let dial = store.dial
+        var rows: [FormRow] = SurfaceFamily.allCases.map { family in
+            let level = dial.level(family)
+            let changed = level != GenerativityDial.defaults[family]
+            return .custom(id: "dial.\(family.rawValue)", make: { DialRowView() }, update: { [weak self] view in
+                view.set(family: family, level: level, changed: changed) { level in self?.store.dial.set(level, for: family) }
+            })
+        }
+        rows.append(FormRow.button("Reset to defaults") { [weak self] in self?.store.dial = GenerativityDial() }.enabled(dial != GenerativityDial()))
+        return FormSection(header: "Design level (debug)",
+                           footer: "How freely Pi designs each surface: 0 picks a preset, 1 arranges components, 2 adds small custom layouts, 3 builds custom layouts. Applies from the next tool call; published widgets keep their design.",
+                           rows: rows)
     }
 }
 
 /// A published widget: how it looks (its first Home Screen size, drawn small), its title, and where it can go.
-private struct PublishedRow: View {
-    let entry: PublishedEntry
-    let store: ChatStore
-    @Environment(\.colorScheme) private var colorScheme
+private final class PublishedRowView: UIView {
+    private static let height: CGFloat = 64
+    private let thumbnail = UIView()
+    private let title = UILabel(font: .preferredFont(forTextStyle: .headline), lines: 0)
+    private let summary = UILabel(font: .preferredFont(forTextStyle: .footnote), color: .secondaryLabel, lines: 0)
+    private let version = UILabel(font: .preferredFont(forTextStyle: .caption1), color: .tertiaryLabel, lines: 0)
+    private var thumbnailWidth: NSLayoutConstraint!
+    private var shown: (id: String, version: Int, family: SurfaceFamily?)?
+    private var host: HostingView?
 
-    private var families: [SurfaceFamily] { entry.families.compactMap(SurfaceFamily.init(rawValue:)) }
+    init() {
+        super.init(frame: .zero)
+        thumbnail.translatesAutoresizingMaskIntoConstraints = false
+        thumbnailWidth = thumbnail.widthAnchor.constraint(equalToConstant: 44)
+        NSLayoutConstraint.activate([thumbnailWidth, thumbnail.heightAnchor.constraint(equalToConstant: Self.height)])
+        let text = UIStackView(.vertical, spacing: 3, [title, summary, version])
+        addSubview(UIStackView(.horizontal, spacing: 14, alignment: .center, [thumbnail, text]), insets: .init(top: 4, leading: 0, bottom: 4, trailing: 0))
+    }
 
-    var body: some View {
-        HStack(spacing: 14) {
-            thumbnail
-            VStack(alignment: .leading, spacing: 3) {
-                Text(entry.title).font(.headline)
-                Text(summary)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Text("Version \(entry.version) · \(Date(timeIntervalSince1970: entry.publishedAt / 1000), format: .relative(presentation: .named))")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func set(_ entry: PublishedEntry, data: SurfaceData, appearance: SurfaceAppearance) {
+        let families = entry.families.compactMap(SurfaceFamily.init(rawValue:))
+        title.text = entry.title
+        summary.text = Self.summary(families)
+        let published = Date(timeIntervalSince1970: entry.publishedAt / 1000)
+        version.text = "Version \(entry.version) · \(published.formatted(.relative(presentation: .named)))"
+        let family = families.first { !$0.isAccessory && $0 != .card }
+        let surface = family == nil ? nil : SurfaceStore.shared?.surface(entry.publishedId)
+        if let family, let surface {
+            let size = family.size
+            let scale = Self.height / size.height
+            let view = FramedSurface(spec: surface.parsed, family: family, appearance: appearance, data: data)
+            if let host, shown?.id == entry.publishedId, shown?.family == family {
+                host.update(view)
+            } else {
+                thumbnail.subviews.forEach { $0.removeFromSuperview() }
+                let host = HostingView(view, sizing: [])
+                host.isUserInteractionEnabled = false
+                host.accessibilityElementsHidden = true
+                // Drawn at its real size, then scaled down from the top leading corner.
+                host.layer.anchorPoint = .zero
+                host.frame = CGRect(origin: .zero, size: size)
+                host.transform = CGAffineTransform(scaleX: scale, y: scale)
+                thumbnail.addSubview(host)
+                let border = UIView(frame: CGRect(x: 0, y: 0, width: size.width * scale, height: Self.height))
+                border.isUserInteractionEnabled = false
+                border.layer.cornerRadius = 24 * scale
+                border.layer.cornerCurve = .continuous
+                border.layer.borderWidth = 0.5
+                border.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+                thumbnail.addSubview(border)
+                self.host = host
             }
+            thumbnailWidth.constant = size.width * scale
+        } else {
+            thumbnail.subviews.forEach { $0.removeFromSuperview() }
+            host = nil
+            let icon = SettingsIconView(symbol: "lock.rectangle", tint: .systemIndigo, size: 44)
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            thumbnail.addSubview(icon)
+            NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: thumbnail.centerXAnchor), icon.centerYAnchor.constraint(equalTo: thumbnail.centerYAnchor)])
+            thumbnailWidth.constant = 44
         }
-        .padding(.vertical, 4)
+        shown = (entry.publishedId, entry.version, family)
     }
 
     /// "Home Screen: small, medium · Lock Screen" rather than every family's full name.
-    private var summary: String {
+    private static func summary(_ families: [SurfaceFamily]) -> String {
         let home = families.filter { !$0.isAccessory && $0 != .card }.map { $0.displayName.replacingOccurrences(of: "Home Screen ", with: "") }
         var parts: [String] = []
         if !home.isEmpty { parts.append("Home Screen: \(home.joined(separator: ", "))") }
         if families.contains(where: \.isAccessory) { parts.append("Lock Screen") }
         return parts.joined(separator: " · ")
     }
+}
 
-    @ViewBuilder private var thumbnail: some View {
-        let height: CGFloat = 64
-        if let family = families.first(where: { !$0.isAccessory && $0 != .card }), let surface = SurfaceStore.shared?.surface(entry.publishedId) {
-            let size = family.size
-            let scale = height / size.height
-            FramedSurface(spec: surface.parsed, family: family, appearance: colorScheme == .dark ? .dark : .light, data: store.surfaceData)
-                .frame(width: size.width, height: size.height)
-                .scaleEffect(scale, anchor: .topLeading)
-                .frame(width: size.width * scale, height: height, alignment: .topLeading)
-                .overlay(RoundedRectangle(cornerRadius: 24 * scale, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        } else {
-            SettingsIcon(systemImage: "lock.rectangle", tint: .indigo, size: 44)
-        }
+/// A family's design level: its name, "Default …" in orange when changed, and a pop-up menu of the levels.
+private final class DialRowView: UIView {
+    private let name = UILabel(lines: 0)
+    private let defaultLabel = UILabel(font: .preferredFont(forTextStyle: .caption2), color: .systemOrange)
+    private let button: UIButton = {
+        var config = UIButton.Configuration.plain()
+        config.indicator = .popup
+        config.contentInsets = .zero
+        config.baseForegroundColor = .secondaryLabel
+        let button = UIButton(configuration: config)
+        button.showsMenuAsPrimaryAction = true
+        button.hugging(.horizontal)
+        return button
+    }()
+
+    init() {
+        super.init(frame: .zero)
+        let label = UIStackView(.vertical, spacing: 2, [name, defaultLabel])
+        addFilling(UIStackView(.horizontal, spacing: 12, alignment: .center, [label, SpacerView(), button]))
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func set(family: SurfaceFamily, level: DialLevel, changed: Bool, select: @escaping @MainActor (DialLevel) -> Void) {
+        name.text = family.displayName
+        defaultLabel.text = "Default \(GenerativityDial.defaults[family]?.name ?? "")"
+        defaultLabel.isHidden = !changed
+        let title = "\(level.rawValue) · \(level.name)"
+        button.configuration?.title = title
+        button.accessibilityLabel = family.displayName
+        button.accessibilityValue = title
+        button.menu = UIMenu(options: .singleSelection, children: DialLevel.allCases.map { option in
+            UIAction(title: "\(option.rawValue) · \(option.name)", state: option == level ? .on : .off) { _ in select(option) }
+        })
     }
 }
 
 /// One published surface as each of its families shows it, in light, dark and tinted.
-struct SurfaceDetailView: View {
+final class SurfaceDetailViewController: ScrollStackViewController {
     let store: ChatStore
     let publishedId: String
-    @Binding var path: [Route]
-    @State private var appearance = SurfaceAppearance.light
-    @State private var surface: PublishedSurface?
+    private weak var router: ChatRouter?
+    private var appearance = SurfaceAppearance.light { didSet { setNeedsUpdateProperties() } }
+    private var surface: PublishedSurface?
+    private var hosts: [SurfaceFamily: HostingView] = [:]
 
-    var body: some View {
-        ScrollView {
-            if let surface {
-                let spec = surface.parsed
-                VStack(alignment: .leading, spacing: 16) {
-                    Picker("Appearance", selection: $appearance) {
-                        ForEach(SurfaceAppearance.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    ForEach(spec.families) { family in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(family.displayName).font(.subheadline.weight(.semibold))
-                            FramedSurface(spec: spec, family: family, appearance: appearance, data: store.surfaceData)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    Button("Open the conversation", systemImage: "bubble.left") {
-                        path.append(.conversation(surface.conversationId))
-                    }
-                    Button("Remove from widgets", systemImage: "rectangle.badge.minus", role: .destructive) {
-                        Task {
-                            await store.unpublish(publishedId)
-                            path.removeLast()
-                        }
-                    }
-                    DisclosureGroup("Spec (version \(surface.version))") {
-                        Text(String(decoding: surface.spec.data(pretty: true), as: UTF8.self))
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding()
-            } else {
-                ContentUnavailableView("Not published", systemImage: "rectangle.dashed")
+    init(store: ChatStore, router: ChatRouter, publishedId: String) {
+        self.store = store
+        self.router = router
+        self.publishedId = publishedId
+        super.init(nibName: nil, bundle: nil)
+        title = "Widget"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        surface = SurfaceStore.shared?.surface(publishedId)
+        guard let surface else {
+            contentUnavailableConfiguration = UIContentUnavailableConfiguration.pi("Not published", symbol: "rectangle.dashed")
+            return
+        }
+        let spec = surface.parsed
+        title = spec.title
+        stack.addArrangedSubview(AppearancePicker(selected: appearance) { [weak self] in self?.appearance = $0 })
+        for family in spec.families {
+            let host = HostingView(FramedSurface(spec: spec, family: family, appearance: appearance, data: store.surfaceData))
+            hosts[family] = host
+            let name = UILabel(family.displayName, font: .preferred(.subheadline, weight: .semibold), lines: 0)
+            stack.addArrangedSubview(UIStackView(.vertical, spacing: 6, [name, host]))
+        }
+        let open = UIButton.plain("Open the conversation", symbol: "bubble.left") { [weak self] in
+            self?.router?.push(.conversation(surface.conversationId))
+        }
+        let remove = UIButton.plain("Remove from widgets", symbol: "rectangle.badge.minus", color: .systemRed) { [weak self] in
+            guard let self else { return }
+            Task {
+                await self.store.unpublish(self.publishedId)
+                self.router?.pop()
             }
         }
-        .navigationTitle(surface?.parsed.title ?? "Widget")
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            surface = SurfaceStore.shared?.surface(publishedId)
-            await store.refreshSurfaceData(force: true)
+        for button in [open, remove] { button.contentHorizontalAlignment = .leading }
+        stack.addArrangedSubview(open)
+        stack.addArrangedSubview(remove)
+        stack.addArrangedSubview(DisclosureView(title: "Spec (version \(surface.version))",
+                                                content: codeText(String(decoding: surface.spec.data(pretty: true), as: UTF8.self))))
+        Task { await store.refreshSurfaceData(force: true) }
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        guard let spec = surface?.parsed else { return }
+        let data = store.surfaceData
+        for (family, host) in hosts {
+            host.update(FramedSurface(spec: spec, family: family, appearance: appearance, data: data))
         }
     }
 }
