@@ -9,7 +9,22 @@ final class PiAppDelegate: NSObject, UIApplicationDelegate {
         // which launched the app.
         BackgroundWork.register()
         if LaunchMode.current == .chat { ChatStore.shared.notifications.configure() }
+        adoptRestoredScenes()
         return true
+    }
+
+    /// A window restored from before Pi was a UIKit app keeps the scene configuration it was saved with, whose delegate
+    /// is SwiftUI's; UIKit doesn't ask `configurationForConnecting` for it again, and it would come up blank. Such a scene
+    /// gets a `SceneDelegate` as it connects.
+    private func adoptRestoredScenes() {
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneWillConnect), name: UIScene.willConnectNotification, object: nil)
+    }
+
+    @objc private func sceneWillConnect(_ note: Notification) {
+        guard let scene = note.object as? UIWindowScene, !(scene.delegate is SceneDelegate) else { return }
+        let delegate = SceneDelegate()
+        scene.delegate = delegate
+        delegate.connect(scene, urls: [])
     }
 
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
@@ -45,6 +60,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
+        connect(scene, urls: connectionOptions.urlContexts)
+    }
+
+    func connect(_ scene: UIWindowScene, urls: Set<UIOpenURLContext>) {
+        guard window == nil else { return }
         let window = UIWindow(windowScene: scene)
         if LaunchMode.current == .chat {
             let router = ChatRouter(store: ChatStore.shared)
@@ -59,7 +79,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         self.window = window
         window.makeKeyAndVisible()
-        open(connectionOptions.urlContexts)
+        open(urls)
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
