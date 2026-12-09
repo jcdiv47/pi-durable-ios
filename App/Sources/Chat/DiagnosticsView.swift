@@ -64,7 +64,7 @@ final class DiagnosticsViewController: FormViewController {
         }
         let filter = filter
         var log: [FormRow] = [
-            .custom(id: "filter", make: {
+            .custom(id: "filter", make: { [weak self] in
                 let control = UISegmentedControl(items: ["All", "Problems"])
                 control.accessibilityLabel = "Show"
                 control.on(.valueChanged) { [weak self, weak control] in self?.filter = control?.selectedSegmentIndex == 1 ? "problems" : "all" }

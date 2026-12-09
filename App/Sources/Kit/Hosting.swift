@@ -117,25 +117,3 @@ final class SurfaceStripView: UIView {
         }
     }
 }
-
-// MARK: - Migration bridge (temporary)
-
-/// MIGRATION BRIDGE: a SwiftUI screen that isn't UIKit yet, under the class name its UIKit version takes. Delete once
-/// no screen uses it.
-class SwiftUIScreen: UIHostingController<AnyView> {
-    init(router: ChatRouter, _ content: some View) {
-        super.init(rootView: AnyView(content.environment(\.openURL, OpenURLAction { url in
-            ChatRouter.openLink(url)
-            return .handled
-        })))
-    }
-
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
-extension ChatRouter {
-    /// MIGRATION BRIDGE: the stack as SwiftUI's `NavigationStack` path, for screens that aren't UIKit yet.
-    var path: Binding<[Route]> {
-        Binding(get: { self.routes }, set: { self.setRoutes($0) })
-    }
-}

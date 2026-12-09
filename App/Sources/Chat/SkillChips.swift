@@ -92,7 +92,7 @@ final class SentSkillChipView: UIView {
 
     private func show() {
         guard let skill, let controller = owningViewController else { return }
-        controller.topPresented.present(skillDetailSheet(store: store, skill: skill), animated: true)
+        controller.topPresented.present(UINavigationController(rootViewController: SkillDetailViewController(store: store, skill: skill)), animated: true)
     }
 }
 

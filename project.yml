@@ -188,7 +188,6 @@ targets:
     sources: [Share/Sources, Shared/Attachments]
     dependencies:
       - package: PiUI
-      - sdk: SwiftUI.framework
       - sdk: PDFKit.framework
     settings:
       base:

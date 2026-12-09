@@ -290,7 +290,7 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
         }
         let header = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(elementKind: UICollectionView.elementKindSectionHeader) {
             [weak self] view, _, indexPath in
-            var content = UIListContentConfiguration.groupedHeader()
+            var content = UIListContentConfiguration.header()
             content.text = self?.current[safe: indexPath.section]?.header
             view.contentConfiguration = content
         }
@@ -346,7 +346,7 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
             for indexPath in collectionView.indexPathsForVisibleSupplementaryElements(ofKind: kind) {
                 guard let section = current[safe: indexPath.section] else { continue }
                 if let view = collectionView.supplementaryView(forElementKind: kind, at: indexPath) as? UICollectionViewListCell {
-                    var content = UIListContentConfiguration.groupedHeader()
+                    var content = UIListContentConfiguration.header()
                     content.text = section.header
                     view.contentConfiguration = content
                 } else if let view = collectionView.supplementaryView(forElementKind: kind, at: indexPath) as? FormFooterView {
@@ -643,7 +643,7 @@ final class FormFooterView: UICollectionReusableView, UITextViewDelegate {
         textView.textContainer.lineFragmentPadding = 0
         textView.adjustsFontForContentSizeCategory = true
         textView.delegate = self
-        let margins = UIListContentConfiguration.groupedFooter().directionalLayoutMargins
+        let margins = UIListContentConfiguration.footer().directionalLayoutMargins
         addSubview(textView, insets: margins, priority: .init(999))
     }
 
