@@ -1,73 +1,105 @@
 import PiUI
-import SwiftUI
+import UIKit
 
 /// Every component in the catalog, drawn from its sample slot (the same samples the snapshot tests check).
-struct GalleryView: View {
-    var body: some View {
-        List(Catalog.components, id: \.name) { component in
-            NavigationLink(value: Route.component(component.name)) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(component.name).font(.headline)
-                    Text(component.purpose).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                }
-            }
-        }
-        .navigationTitle("Components")
+final class GalleryViewController: FormViewController {
+    let store: ChatStore
+    private weak var router: ChatRouter?
+
+    init(store: ChatStore, router: ChatRouter) {
+        self.store = store
+        self.router = router
+        super.init(appearance: .insetGrouped)
+        title = "Components"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+    }
+
+    override func sections() -> [FormSection] {
+        [FormSection(id: "components", rows: Catalog.components.map { component in
+            .custom(id: component.name, action: { [weak self] in self?.router?.push(.component(component.name)) }, make: { () -> UIStackView in
+                let name = UILabel(component.name, font: .preferredFont(forTextStyle: .headline))
+                let purpose = UILabel(component.purpose, font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel, lines: 2)
+                return UIStackView(.vertical, spacing: 2, [name, purpose])
+            })
+        })]
     }
 }
 
 /// One component in each family it supports, its props, and its sample slot.
-struct ComponentDetailView: View {
+final class ComponentDetailViewController: ScrollStackViewController {
     let store: ChatStore
     let name: String
-    @State private var appearance = SurfaceAppearance.light
-    @State private var liveData = false
+    private weak var router: ChatRouter?
+    private var appearance = SurfaceAppearance.light { didSet { setNeedsUpdateProperties() } }
+    private var liveData = false {
+        didSet {
+            setNeedsUpdateProperties()
+            if liveData { Task { await store.refreshSurfaceData(force: true) } }
+        }
+    }
+    private var spec: SurfaceSpec?
+    private var families: [(family: SurfaceFamily, host: HostingView, note: UILabel)] = []
 
-    var body: some View {
-        if let component = Catalog.component(name) {
-            let families = SurfaceFamily.allCases.filter(component.families.contains)
-            let spec = ComponentSamples.single(name, families: families.filter { $0 != .card }).map(SurfaceSpec.init)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(component.purpose).font(.callout)
-                    Picker("Appearance", selection: $appearance) {
-                        ForEach(SurfaceAppearance.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    Toggle("Your data", isOn: $liveData)
-                        .font(.subheadline)
-                    if let spec {
-                        ForEach(families) { family in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(family.displayName).font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    Text(levelNote(family)).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                FramedSurface(spec: spec, family: family, appearance: appearance, data: data)
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                    }
-                    props(component)
-                    if let slot = ComponentSamples.slot(name) {
-                        DisclosureGroup("Sample slot") {
-                            Text(String(decoding: slot.data(pretty: true), as: UTF8.self))
-                                .font(.caption.monospaced())
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                .padding()
+    init(store: ChatStore, router: ChatRouter, name: String) {
+        self.store = store
+        self.router = router
+        self.name = name
+        super.init(nibName: nil, bundle: nil)
+        title = name
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        guard let component = Catalog.component(name) else {
+            title = nil
+            contentUnavailableConfiguration = UIContentUnavailableConfiguration.pi("No component \(name)", symbol: "square.dashed")
+            return
+        }
+        let supported = SurfaceFamily.allCases.filter(component.families.contains)
+        spec = ComponentSamples.single(name, families: supported.filter { $0 != .card }).map(SurfaceSpec.init)
+
+        stack.addArrangedSubview(UILabel(component.purpose, font: .preferredFont(forTextStyle: .callout), lines: 0))
+        stack.addArrangedSubview(AppearancePicker(selected: appearance) { [weak self] in self?.appearance = $0 })
+        let toggle = UISwitch()
+        toggle.accessibilityLabel = "Your data"
+        toggle.on(.valueChanged) { [weak self, weak toggle] in self?.liveData = toggle?.isOn ?? false }
+        stack.addArrangedSubview(UIStackView(.horizontal, spacing: 8, alignment: .center, [
+            UILabel("Your data", font: .preferredFont(forTextStyle: .subheadline)), SpacerView(), toggle,
+        ]))
+        if let spec {
+            for family in supported {
+                let host = HostingView(FramedSurface(spec: spec, family: family, appearance: appearance, data: ComponentSamples.data))
+                let note = UILabel(font: .preferredFont(forTextStyle: .caption2), color: .secondaryLabel)
+                note.hugging(.horizontal)
+                let header = UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [
+                    UILabel(family.displayName, font: .preferred(.subheadline, weight: .semibold), lines: 0), SpacerView(), note,
+                ])
+                stack.addArrangedSubview(UIStackView(.vertical, spacing: 6, [header, host]))
+                families.append((family, host, note))
             }
-            .navigationTitle(name)
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: liveData) {
-                if liveData { Task { await store.refreshSurfaceData(force: true) } }
-            }
-        } else {
-            ContentUnavailableView("No component \(name)", systemImage: "square.dashed")
+        }
+        stack.addArrangedSubview(props(component))
+        if let slot = ComponentSamples.slot(name) {
+            stack.addArrangedSubview(DisclosureView(title: "Sample slot", content: codeText(String(decoding: slot.data(pretty: true), as: UTF8.self))))
+        }
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        guard let spec else { return }
+        let data = self.data
+        for (family, host, note) in families {
+            host.update(FramedSurface(spec: spec, family: family, appearance: appearance, data: data))
+            note.text = levelNote(family)
         }
     }
 
@@ -86,31 +118,20 @@ struct ComponentDetailView: View {
         return "Level \(level.rawValue) · \(level.name)"
     }
 
-    @ViewBuilder private func props(_ component: ComponentDef) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Props").font(.headline)
-            ForEach(component.props, id: \.name) { prop in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(prop.name).font(.subheadline.monospaced().weight(prop.required ? .semibold : .regular))
-                        if prop.required { Text("required").font(.caption2).foregroundStyle(.orange) }
-                        if prop.bindable { Text("$ bindable").font(.caption2).foregroundStyle(.blue) }
-                    }
-                    Text(prop.type.summary).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    if !prop.help.isEmpty { Text(prop.help).font(.caption).foregroundStyle(.secondary) }
-                }
-            }
+    private func props(_ component: ComponentDef) -> UIView {
+        var views: [UIView] = [UILabel("Props", font: .preferredFont(forTextStyle: .headline))]
+        for prop in component.props {
+            var badges: [UIView] = [UILabel(prop.name, font: .monospaced(.subheadline, weight: prop.required ? .semibold : .regular))]
+            if prop.required { badges.append(UILabel("required", font: .preferredFont(forTextStyle: .caption2), color: .systemOrange)) }
+            if prop.bindable { badges.append(UILabel("$ bindable", font: .preferredFont(forTextStyle: .caption2), color: .systemBlue)) }
+            badges.append(SpacerView())
+            var lines: [UIView] = [
+                UIStackView(.horizontal, spacing: 6, alignment: .firstBaseline, badges),
+                UILabel(prop.type.summary, font: .monospaced(.caption1), color: .secondaryLabel, lines: 0),
+            ]
+            if !prop.help.isEmpty { lines.append(UILabel(prop.help, font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel, lines: 0)) }
+            views.append(UIStackView(.vertical, spacing: 2, lines))
         }
+        return UIStackView(.vertical, spacing: 8, views)
     }
-}
-
-// MIGRATION BRIDGE: replaced by the UIKit screen.
-final class GalleryViewController: SwiftUIScreen {
-    init(store: ChatStore, router: ChatRouter) { super.init(router: router, GalleryView()) }
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
-}
-
-final class ComponentDetailViewController: SwiftUIScreen {
-    init(store: ChatStore, router: ChatRouter, name: String) { super.init(router: router, ComponentDetailView(store: store, name: name)) }
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
 }
