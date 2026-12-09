@@ -124,6 +124,9 @@ struct FormRow {
     var accessibilityIdentifier: String?
     /// A chevron on a custom row with an action; off for rows that act in place rather than push.
     var showsChevron = true
+    /// No background and no insets: a custom row's view reaches the section's edges (`.listRowBackground(Color.clear)`
+    /// with `.listRowInsets(EdgeInsets())`), as a header over the list or a control as wide as the section.
+    var isBare = false
 
     func with(_ change: (inout FormRow) -> Void) -> FormRow {
         var row = self
@@ -137,6 +140,7 @@ struct FormRow {
     func enabled(_ enabled: Bool) -> FormRow { with { $0.isEnabled = enabled } }
     func identifier(_ identifier: String) -> FormRow { with { $0.accessibilityIdentifier = identifier } }
     func chevron(_ shown: Bool) -> FormRow { with { $0.showsChevron = shown } }
+    func bare() -> FormRow { with { $0.isBare = true } }
 }
 
 // MARK: - Row factories
@@ -383,6 +387,7 @@ class FormViewController: UIViewController, UICollectionViewDelegate {
 final class FormCell: UICollectionViewListCell {
     private var customID: String?
     private var customView: UIView?
+    private var bare = false
     private lazy var toggle = UISwitch()
     private var toggleChanged: (@MainActor (Bool) -> Void)?
     private lazy var menuButton: UIButton = {
@@ -410,6 +415,8 @@ final class FormCell: UICollectionViewListCell {
         accessibilityIdentifier = row.accessibilityIdentifier
         toggle.accessibilityIdentifier = nil
         menuButton.accessibilityIdentifier = nil
+        bare = row.isBare
+        backgroundConfiguration = row.isBare ? .clear() : defaultBackgroundConfiguration()
         switch row.kind {
         case let .content(content):
             removeCustom()
@@ -519,7 +526,29 @@ final class FormCell: UICollectionViewListCell {
         let view = make()
         customID = id
         customView = view
-        contentView.addSubview(view, pinnedTo: contentView.layoutMarginsGuide)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(view)
+        if bare {
+            contentView.addFilling(view)
+        } else {
+            // A list row's insets: the margins at the sides, a content configuration's above and below, and its height
+            // at least a standard row's.
+            let insets = UIListContentConfiguration.cell().directionalLayoutMargins
+            let guide = contentView.layoutMarginsGuide
+            let minimum = contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            minimum.priority = .init(999)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+                guide.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                view.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: insets.top),
+                contentView.bottomAnchor.constraint(greaterThanOrEqualTo: view.bottomAnchor, constant: insets.bottom),
+                view.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+                minimum,
+            ])
+            let snug = view.topAnchor.constraint(equalTo: contentView.topAnchor, constant: insets.top)
+            snug.priority = .init(998)
+            snug.isActive = true
+        }
         return view
     }
 
@@ -549,7 +578,7 @@ final class FormTextFieldView: UIView, UITextFieldDelegate {
         title.hugging(.horizontal)
         let stack = UIStackView(.horizontal, spacing: 12, alignment: .center, [title, field])
         addFilling(stack)
-        heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 22).isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -514,18 +514,12 @@ final class ApprovalSheetController: FormViewController {
         }
     }
 
-    /// The header sits on the sheet's background, not in a row.
-    @objc(collectionView:willDisplayCell:forItemAtIndexPath:)
-    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        guard let cell = cell as? UICollectionViewListCell else { return }
-        cell.backgroundConfiguration = indexPath.section == 0 ? .clear() : cell.defaultBackgroundConfiguration()
-    }
-
     override func sections() -> [FormSection] {
         let title = ToolTitles.title(for: request.tool)
         let conversation = store.meta(request.conversationId)?.title ?? "Conversation \(request.conversationId)"
         var sections = [FormSection(id: "header", rows: [
-            .custom(id: "header", make: { ApprovalHeaderView() }, update: { $0.set(title: title, conversation: conversation) }),
+            // The header sits on the sheet's background, not in a row.
+            .custom(id: "header", make: { ApprovalHeaderView() }, update: { $0.set(title: title, conversation: conversation) }).bare(),
         ])]
         if let surface {
             sections.append(FormSection(header: "Widget", rows: [
@@ -584,7 +578,7 @@ private final class ApprovalHeaderView: UIView {
     init() {
         super.init(frame: .zero)
         let text = UIStackView(.vertical, spacing: 2, [action, conversation])
-        addSubview(UIStackView(.horizontal, spacing: 14, alignment: .center, [icon, text]), insets: .init(top: 4, leading: -12, bottom: 4, trailing: -12))
+        addSubview(UIStackView(.horizontal, spacing: 14, alignment: .center, [icon, text]), insets: .init(top: 4, leading: 4, bottom: 4, trailing: 4))
         accessibilityIdentifier = "approval.header"
     }
 

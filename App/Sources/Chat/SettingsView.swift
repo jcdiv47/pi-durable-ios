@@ -396,10 +396,10 @@ final class ToolPolicyViewController: FormViewController {
                         guard let index = control?.selectedSegmentIndex, ToolPolicy.all.indices.contains(index) else { return }
                         Task { await store.setPolicy(ToolPolicy.all[index], for: name) }
                     }
-                    return BareRowView(control)
-                }, update: { (row: BareRowView) in
-                    (row.content as? UISegmentedControl)?.selectedSegmentIndex = ToolPolicy.all.firstIndex(of: tool.policy) ?? UISegmentedControl.noSegment
-                }),
+                    return control
+                }, update: { (control: UISegmentedControl) in
+                    control.selectedSegmentIndex = ToolPolicy.all.firstIndex(of: tool.policy) ?? UISegmentedControl.noSegment
+                }).bare(),
             ]),
             FormSection(header: "What Pi Is Told", rows: [
                 .custom(id: "description", make: { SelectableLabel(font: .preferredFont(forTextStyle: .callout)) }, update: { $0.text = tool.description }),
@@ -688,52 +688,3 @@ final class SettingsProgressView: UIView {
     }
 }
 
-/// A row's content without the row's background or side margins (`.listRowBackground(Color.clear)` and
-/// `.listRowInsets(EdgeInsets())`), such as a segmented control as wide as the section. Gives the cell back as it was.
-final class BareRowView: UIView {
-    let content: UIView
-    private weak var cell: UICollectionViewListCell?
-    private var savedBackground: UIBackgroundConfiguration?
-    private var leading: NSLayoutConstraint!
-    private var trailing: NSLayoutConstraint!
-
-    init(_ content: UIView) {
-        self.content = content
-        super.init(frame: .zero)
-        content.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(content)
-        leading = content.leadingAnchor.constraint(equalTo: leadingAnchor)
-        trailing = trailingAnchor.constraint(equalTo: content.trailingAnchor)
-        NSLayoutConstraint.activate([leading, trailing, content.topAnchor.constraint(equalTo: topAnchor), bottomAnchor.constraint(equalTo: content.bottomAnchor)])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        guard window != nil, cell == nil else { return }
-        var view = superview
-        while let current = view, !(current is UICollectionViewListCell) { view = current.superview }
-        guard let cell = view as? UICollectionViewListCell else { return }
-        self.cell = cell
-        savedBackground = cell.backgroundConfiguration
-        cell.backgroundConfiguration = .clear()
-        setNeedsLayout()
-    }
-
-    override func willMove(toSuperview newSuperview: UIView?) {
-        super.willMove(toSuperview: newSuperview)
-        guard newSuperview == nil, let cell else { return }
-        cell.backgroundConfiguration = savedBackground
-        self.cell = nil
-    }
-
-    /// Reaches past the cell's margins to its edges.
-    override func layoutSubviews() {
-        if let margins = cell?.contentView.directionalLayoutMargins, leading.constant != -margins.leading || trailing.constant != -margins.trailing {
-            leading.constant = -margins.leading
-            trailing.constant = -margins.trailing
-        }
-        super.layoutSubviews()
-    }
-}
