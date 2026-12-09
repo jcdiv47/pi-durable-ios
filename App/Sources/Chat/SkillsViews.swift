@@ -1,257 +1,306 @@
 import PiRuntime
-import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Settings › Instructions: the user's AGENTS.md. Saved as it is typed (after a pause) and when the screen closes;
 /// each conversation's next request has it.
-struct InstructionsView: View {
-    @Bindable var store: ChatStore
-    @State private var text = ""
-    @State private var loaded = false
+final class InstructionsViewController: FormViewController {
+    let store: ChatStore
+    let router: ChatRouter
+    private var text = "" { didSet { reload() } }
+    private var loaded = false
+    private var pendingSave: Task<Void, Never>?
 
-    var body: some View {
-        Form {
-            Section {
-                TextEditor(text: $text)
-                    .font(.body.monospaced())
-                    .frame(minHeight: 320)
-                    .accessibilityIdentifier("instructions.editor")
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Markdown, as in an AGENTS.md. Pi reads it at the start of every conversation and follows it; what you ask in a conversation comes first. Only you can change it.")
-                    if text.count > InstructionsFile.promptLimit {
-                        Text("Pi gets the first \(InstructionsFile.promptLimit.formatted()) characters of \(text.count.formatted()).")
-                            .foregroundStyle(.orange)
-                    } else {
-                        Text("\(text.count.formatted()) of \(InstructionsFile.promptLimit.formatted()) characters").monospacedDigit()
-                    }
-                }
-            }
+    init(store: ChatStore, router: ChatRouter) {
+        self.store = store
+        self.router = router
+        super.init()
+        title = "Instructions"
+        navigationItem.largeTitleDisplayMode = .never
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        text = store.instructions
+        loaded = true
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        pendingSave?.cancel()
+        let text = text
+        Task { await store.setInstructions(text) }
+    }
+
+    override func sections() -> [FormSection] {
+        let limit = InstructionsFile.promptLimit
+        let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.preferredFont(forTextStyle: .footnote), .foregroundColor: UIColor.secondaryLabel]
+        let footer = NSMutableAttributedString(string: """
+            Markdown, as in an AGENTS.md. Pi reads it at the start of every conversation and follows it; what you ask in a conversation comes \
+            first. Only you can change it.
+            """, attributes: attributes)
+        footer.append(NSAttributedString(string: "\n"))
+        if text.count > limit {
+            footer.append(NSAttributedString(string: "Pi gets the first \(limit.formatted()) characters of \(text.count.formatted()).",
+                                             attributes: attributes.merging([.foregroundColor: UIColor.systemOrange]) { $1 }))
+        } else {
+            footer.append(NSAttributedString(string: "\(text.count.formatted()) of \(limit.formatted()) characters",
+                                             attributes: attributes.merging([.font: UIFont.preferredFont(forTextStyle: .footnote).monospacedDigits()]) { $1 }))
         }
-        .navigationTitle("Instructions")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            guard !loaded else { return }
-            text = store.instructions
-            loaded = true
-        }
-        .task(id: text) {
-            guard loaded else { return }
+        let spacing = NSMutableParagraphStyle()
+        spacing.paragraphSpacing = 4
+        footer.addAttribute(.paragraphStyle, value: spacing, range: NSRange(location: 0, length: footer.length))
+        return [FormSection(id: "instructions", footer: .attributed(footer), rows: [
+            IntegrationsUI.field(.textView(id: "editor", text: text, font: .monospaced(.body), minHeight: 320) { [weak self] in self?.changed($0) },
+                                 identifier: "instructions.editor"),
+        ])]
+    }
+
+    /// Keeps the text, and saves it once typing pauses for a second.
+    private func changed(_ new: String) {
+        text = new
+        guard loaded else { return }
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else { return }
-            await store.setInstructions(text)
-        }
-        .onDisappear {
-            let text = text
-            Task { await store.setInstructions(text) }
+            guard !Task.isCancelled, let self else { return }
+            await self.store.setInstructions(new)
         }
     }
 }
 
 /// Settings › Skills: the installed skills, buttons to write or import one, and each skill's page.
-struct SkillsView: View {
-    @Bindable var store: ChatStore
-    @State private var importing = false
-    @State private var creating = false
-    /// A picked skill whose name is already installed, waiting for Replace.
-    @State private var replacing: (url: URL, name: String)?
-    @State private var failure: String?
-    @State private var imported: SkillLibrary.Skill?
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(store.skills) { skill in
-                    NavigationLink {
-                        SkillDetailView(store: store, skill: skill)
-                    } label: {
-                        SkillRow(skill: skill)
-                    }
-                }
-                .onDelete { offsets in
-                    let names = offsets.map { store.skills[$0].name }
-                    Task { for name in names { await store.removeSkill(name) } }
-                }
-                Button("New Skill", systemImage: "square.and.pencil") { creating = true }
-                    .accessibilityIdentifier("skills.new")
-                Button("Import Skill…", systemImage: "square.and.arrow.down") { importing = true }
-                    .accessibilityIdentifier("skills.import")
-            } footer: {
-                Text("A skill is a folder with a SKILL.md: instructions, and files they refer to. Pi reads one when a task matches its description, or you run it by typing / in a message. Write one here, or import one from Files. Scripts in a skill don't run on iPhone. Unzip a .zip or .skill file in Files first. Only you can add or change skills.")
-            }
-        }
-        .navigationTitle("Skills")
-        .overlay {
-            if store.skills.isEmpty {
-                ContentUnavailableView("No Skills", systemImage: "book.closed", description: Text("Write a skill, or import a skill folder or a SKILL.md from Files."))
-                    .allowsHitTesting(false)
-            }
-        }
-        .sheet(isPresented: $creating) {
-            NavigationStack { SkillEditorView(store: store, original: nil) }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: Self.types) { result in
-            guard case let .success(url) = result else { return }
-            pick(url)
-        }
-        .confirmationDialog(
-            "Replace “\(replacing?.name ?? "")”?",
-            isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Replace", role: .destructive) {
-                if let replacing { run(replacing.url, replace: true) }
-                replacing = nil
-            }
-        } message: {
-            Text("A skill with this name is installed. Messages that already ran it keep what they sent.")
-        }
-        .alert("Can't import the skill", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK") { failure = nil }
-        } message: {
-            Text(failure ?? "")
-        }
-        .alert(
-            "Imported “\(imported?.name ?? "")”",
-            isPresented: Binding(get: { imported.map { !$0.warnings.isEmpty } ?? false }, set: { if !$0 { imported = nil } })
-        ) {
-            Button("OK") { imported = nil }
-        } message: {
-            Text(imported?.warnings.joined(separator: "\n\n") ?? "")
-        }
-    }
+final class SkillsViewController: FormViewController, UIDocumentPickerDelegate {
+    let store: ChatStore
+    let router: ChatRouter
+    private let empty: UIContentUnavailableView = {
+        var config = UIContentUnavailableConfiguration.empty()
+        config.image = UIImage(systemName: "book.closed")
+        config.text = "No Skills"
+        config.secondaryText = "Write a skill, or import a skill folder or a SKILL.md from Files."
+        let view = UIContentUnavailableView(configuration: config)
+        view.isUserInteractionEnabled = false
+        return view
+    }()
 
     /// Folders, and Markdown files (a lone SKILL.md).
     static let types: [UTType] = [.folder, UTType(filenameExtension: "md") ?? .plainText, .plainText]
+
+    init(store: ChatStore, router: ChatRouter) {
+        self.store = store
+        self.router = router
+        super.init()
+        title = "Skills"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // Over the list, which keeps its buttons: SwiftUI's overlay that lets taps through.
+        view.addFilling(empty)
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        empty.isHidden = !store.skills.isEmpty
+    }
+
+    override func sections() -> [FormSection] {
+        let skills: [FormRow] = store.skills.map { skill in
+            .custom(id: "skill.\(skill.name)", action: { [weak self] in self?.open(skill) }, make: { SkillRowView() }, update: { row in row.set(skill) })
+                .swipe([UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+                    guard let self else { return done(false) }
+                    Task { await self.store.removeSkill(skill.name) }
+                    done(true)
+                }])
+        }
+        return [FormSection(id: "skills", footer: """
+            A skill is a folder with a SKILL.md: instructions, and files they refer to. Pi reads one when a task matches its description, or you \
+            run it by typing / in a message. Write one here, or import one from Files. Scripts in a skill don't run on iPhone. Unzip a .zip or \
+            .skill file in Files first. Only you can add or change skills.
+            """, rows: skills + [
+            .button("New Skill", symbol: "square.and.pencil", id: "new") { [weak self] in self?.create() }.identifier("skills.new"),
+            .button("Import Skill…", symbol: "square.and.arrow.down", id: "import") { [weak self] in self?.pickImport() }.identifier("skills.import"),
+        ])]
+    }
+
+    private func open(_ skill: SkillLibrary.Skill) {
+        navigationController?.pushViewController(SkillDetailViewController(store: store, skill: skill), animated: true)
+    }
+
+    private func create() {
+        present(UINavigationController(rootViewController: SkillEditorViewController(store: store, original: nil)), animated: true)
+    }
+
+    private func pickImport() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: Self.types)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        pick(url)
+    }
 
     private func pick(_ url: URL) {
         do {
             let skill = try SkillLibrary.preview(url)
             if store.skills.contains(where: { $0.name == skill.name }) {
-                replacing = (url, skill.name)
+                IntegrationsUI.confirm(
+                    "Replace “\(skill.name)”?", message: "A skill with this name is installed. Messages that already ran it keep what they sent.",
+                    button: "Replace", from: self
+                ) { [weak self] in self?.run(url, replace: true) }
             } else {
                 run(url, replace: false)
             }
         } catch {
-            failure = String(describing: error)
+            topPresented.showAlert("Can't import the skill", message: String(describing: error))
         }
     }
 
     private func run(_ url: URL, replace: Bool) {
         Task {
-            do { imported = try await store.importSkill(from: url, replace: replace) } catch { failure = String(describing: error) }
+            do {
+                let imported = try await store.importSkill(from: url, replace: replace)
+                if !imported.warnings.isEmpty {
+                    topPresented.showAlert("Imported “\(imported.name)”", message: imported.warnings.joined(separator: "\n\n"))
+                }
+            } catch {
+                topPresented.showAlert("Can't import the skill", message: String(describing: error))
+            }
         }
     }
 }
 
-private struct SkillRow: View {
-    let skill: SkillLibrary.Skill
+/// A skill in the list: its name, "/ only" when Pi doesn't read it on its own, a warning sign, and its description.
+final class SkillRowView: UIView {
+    private let name = UILabel(font: .monospaced(.body))
+    private let slashOnly = PiChipView(content: UILabel("/ only", font: .preferredFont(forTextStyle: .caption2)),
+                                       insets: .init(top: 1, leading: 5, bottom: 1, trailing: 5))
+    private let warning = UIImageView(symbol: "exclamationmark.triangle", style: .caption1, color: .systemOrange)
+    private let detail = UILabel(font: .preferredFont(forTextStyle: .caption1), color: .secondaryLabel, lines: 2)
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(skill.name).font(.body.monospaced())
-                if !skill.modelInvocable {
-                    Text("/ only").font(.caption2).padding(.horizontal, 5).padding(.vertical, 1).background(.quaternary, in: .capsule)
-                }
-                if !skill.warnings.isEmpty {
-                    Image(systemName: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
-                }
-            }
-            Text(skill.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-        }
+    init() {
+        super.init(frame: .zero)
+        slashOnly.hugging(.horizontal)
+        let title = UIStackView(.horizontal, spacing: 6, alignment: .center, [name, slashOnly, warning, SpacerView()])
+        addFilling(UIStackView(.vertical, spacing: 2, alignment: .fill, [title, detail]))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func set(_ skill: SkillLibrary.Skill) {
+        name.text = skill.name
+        slashOnly.isHidden = skill.modelInvocable
+        warning.isHidden = skill.warnings.isEmpty
+        detail.text = skill.description
     }
 }
 
 /// One skill: what the model sees, how it runs, its files, and its SKILL.md as written. Edit opens the editor; a
-/// rename there keeps this page on the skill.
-struct SkillDetailView: View {
-    @Bindable var store: ChatStore
-    @State private var name: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var source = ""
-    @State private var removing = false
-    /// The skill as it was when Edit was tapped, so a rename doesn't empty the sheet before it closes.
-    @State private var editing: SkillLibrary.Skill?
+/// rename there keeps this page on the skill. Presented as a sheet's root, it has Done.
+final class SkillDetailViewController: FormViewController {
+    let store: ChatStore
+    private var name: String { didSet { title = name; reload() } }
+    private var source = ""
+    /// The skill whose source `source` is, to read it again when the skill changes.
+    private var shown: SkillLibrary.Skill?
 
     init(store: ChatStore, skill: SkillLibrary.Skill) {
         self.store = store
-        _name = State(initialValue: skill.name)
+        name = skill.name
+        super.init()
+        title = skill.name
+        navigationItem.largeTitleDisplayMode = .never
     }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var skill: SkillLibrary.Skill? { store.skills.first { $0.name == name } }
+    private var isSheetRoot: Bool { navigationController?.viewControllers.first === self && navigationController?.presentingViewController != nil }
 
-    var body: some View {
-        Group {
-            if let skill { form(skill) } else { ContentUnavailableView("Skill Removed", systemImage: "book.closed") }
+    override func updateProperties() {
+        let skill = skill
+        if skill != shown || shown == nil {
+            shown = skill
+            source = (try? store.skillLibrary.source(name)) ?? ""
         }
-        .navigationTitle(name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let skill {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Edit") { editing = skill }
-                        .accessibilityIdentifier("skill.edit")
-                }
-            }
+        super.updateProperties()
+        var items: [UIBarButtonItem] = []
+        if isSheetRoot {
+            let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+            items.append(done)
         }
-        .sheet(item: $editing) { skill in
-            NavigationStack {
-                SkillEditorView(store: store, original: skill) { saved in
-                    // `Skill` holds no body, so an instructions-only edit leaves it equal: reload here.
-                    name = saved.name
-                    source = (try? store.skillLibrary.source(saved.name)) ?? ""
-                }
-            }
+        if let skill {
+            let edit = UIBarButtonItem(title: "Edit", primaryAction: UIAction { [weak self] _ in self?.edit(skill) })
+            edit.accessibilityIdentifier = "skill.edit"
+            items.append(edit)
         }
-        .task(id: skill) { source = (try? store.skillLibrary.source(name)) ?? "" }
+        navigationItem.rightBarButtonItems = items
     }
 
-    private func form(_ skill: SkillLibrary.Skill) -> some View {
-        Form {
-            Section("Description") {
-                Text(skill.description)
-            }
-            Section {
-                LabeledContent("Pi reads it when it fits", value: skill.modelInvocable ? "Yes" : "No")
-                LabeledContent("In the / menu", value: skill.userInvocable ? "Yes" : "No")
-                if let license = skill.license { LabeledContent("License", value: license) }
-                if let compatibility = skill.compatibility { LabeledContent("Compatibility", value: compatibility) }
-            } footer: {
-                Text("Set with disable-model-invocation and user-invocable in its frontmatter.")
-            }
-            if !skill.warnings.isEmpty {
-                Section("Notes") {
-                    ForEach(skill.warnings, id: \.self) { warning in
-                        Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    }
-                }
-            }
-            if !skill.files.isEmpty {
-                Section("Files") {
-                    ForEach(skill.files, id: \.self) { file in
-                        Text(file).font(.footnote.monospaced())
-                    }
-                }
-            }
-            Section("SKILL.md") {
-                Text(source)
-                    .font(.footnote.monospaced())
-                    .textSelection(.enabled)
-            }
-            Section {
-                Button("Remove Skill", role: .destructive) { removing = true }
-            }
+    override func emptyState() -> UIContentUnavailableConfiguration? {
+        guard skill == nil else { return nil }
+        var config = UIContentUnavailableConfiguration.empty()
+        config.image = UIImage(systemName: "book.closed")
+        config.text = "Skill Removed"
+        return config
+    }
+
+    override func sections() -> [FormSection] {
+        guard let skill else { return [] }
+        var sections = [
+            FormSection(header: "Description", rows: [.text(skill.description, id: "description")]),
+        ]
+        var invocation: [FormRow] = [
+            .value("Pi reads it when it fits", skill.modelInvocable ? "Yes" : "No"),
+            .value("In the / menu", skill.userInvocable ? "Yes" : "No"),
+        ]
+        if let license = skill.license { invocation.append(.value("License", license)) }
+        if let compatibility = skill.compatibility { invocation.append(.value("Compatibility", compatibility)) }
+        sections.append(FormSection(id: "invocation", footer: "Set with disable-model-invocation and user-invocable in its frontmatter.", rows: invocation))
+        if !skill.warnings.isEmpty {
+            sections.append(FormSection(header: "Notes", rows: skill.warnings.map { warning in
+                .text(warning, symbol: "exclamationmark.triangle", tint: .systemOrange, color: .systemOrange)
+            }))
         }
-        .confirmationDialog("Remove “\(skill.name)”?", isPresented: $removing, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                Task {
-                    await store.removeSkill(skill.name)
-                    dismiss()
-                }
+        if !skill.files.isEmpty {
+            sections.append(FormSection(header: "Files", rows: skill.files.map { file in .text(file, font: .monospaced(.footnote)) }))
+        }
+        sections.append(FormSection(header: "SKILL.md", rows: [
+            IntegrationsUI.selectable(id: "source", text: source, font: .monospaced(.footnote), color: .label),
+        ]))
+        sections.append(FormSection(id: "remove", rows: [
+            .button("Remove Skill", role: .destructive) { [weak self] in self?.confirmRemove(skill) },
+        ]))
+        return sections
+    }
+
+    private func edit(_ skill: SkillLibrary.Skill) {
+        // The skill as it was when Edit was tapped, so a rename doesn't empty the sheet before it closes.
+        let editor = SkillEditorViewController(store: store, original: skill) { [weak self] saved in
+            guard let self else { return }
+            // `Skill` holds no body, so an instructions-only edit leaves it equal: reload here.
+            self.name = saved.name
+            self.source = (try? self.store.skillLibrary.source(saved.name)) ?? ""
+            self.shown = self.skill
+            self.reload()
+        }
+        present(UINavigationController(rootViewController: editor), animated: true)
+    }
+
+    private func confirmRemove(_ skill: SkillLibrary.Skill) {
+        IntegrationsUI.confirm("Remove “\(skill.name)”?", message: "Messages that already ran it keep what they sent.", button: "Remove", from: self) {
+            [weak self] in
+            guard let self else { return }
+            Task {
+                await self.store.removeSkill(skill.name)
+                if self.isSheetRoot { self.dismiss(animated: true) } else { self.navigationController?.popViewController(animated: true) }
             }
-        } message: {
-            Text("Messages that already ran it keep what they sent.")
         }
     }
 }
@@ -259,23 +308,48 @@ struct SkillDetailView: View {
 /// Writes a new skill or edits one: its name, description, how it runs, and its instructions (the SKILL.md body).
 /// Saving composes the SKILL.md (`SkillLibrary.compose`, keeping other frontmatter fields of an edited skill) and checks
 /// it like an import; an edited skill keeps its other files.
-struct SkillEditorView: View {
-    @Bindable var store: ChatStore
+final class SkillEditorViewController: FormViewController {
+    let store: ChatStore
     /// The skill being edited; nil for a new one.
     let original: SkillLibrary.Skill?
-    var saved: (SkillLibrary.Skill) -> Void = { _ in }
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var summary = ""
-    @State private var modelInvocable = true
-    @State private var userInvocable = true
-    @State private var instructions = ""
+    private let saved: (SkillLibrary.Skill) -> Void
+    private var name = "" {
+        didSet {
+            // Names are folder names and "/" commands: lowercase, hyphens for spaces.
+            let normalized = name.lowercased().replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "_", with: "-")
+            if normalized != name { name = normalized }
+            reload()
+        }
+    }
+    private var summary = "" { didSet { reload() } }
+    private var modelInvocable = true { didSet { reload() } }
+    private var userInvocable = true { didSet { reload() } }
+    private var instructions = "" { didSet { reload() } }
     /// The SKILL.md being edited, as read when the editor opened.
-    @State private var source: String?
-    @State private var initial: [String] = []
-    @State private var loaded = false
-    @State private var saving = false
-    @State private var failure: String?
+    private var source: String?
+    private var initial: [String] = []
+    private var loaded = false
+    private var saving = false { didSet { reload() } }
+
+    private lazy var saveItem: UIBarButtonItem = {
+        let item = UIBarButtonItem(title: "Save", primaryAction: UIAction { [weak self] _ in self?.save() })
+        item.style = .prominent
+        item.accessibilityIdentifier = "skill.editor.save"
+        return item
+    }()
+
+    init(store: ChatStore, original: SkillLibrary.Skill?, saved: @escaping (SkillLibrary.Skill) -> Void = { _ in }) {
+        self.store = store
+        self.original = original
+        self.saved = saved
+        super.init()
+        title = original == nil ? "New Skill" : "Edit Skill"
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.rightBarButtonItem = saveItem
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var fields: [String] { [name, summary, String(modelInvocable), String(userInvocable), instructions] }
     private var changed: Bool { loaded && fields != initial }
@@ -295,97 +369,63 @@ struct SkillEditorView: View {
             && trimmedSummary.count <= SkillLibrary.maxDescriptionLength
     }
 
-    var body: some View {
-        Form {
-            Section {
-                TextField("name", text: $name)
-                    .font(.body.monospaced())
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("skill.editor.name")
-            } header: {
-                Text("Name")
-            } footer: {
-                if let nameProblem {
-                    Text(nameProblem).foregroundStyle(.orange)
-                } else if let original, name != original.name, !name.isEmpty {
-                    Text("Renames “\(original.name)”. Type /\(name) to run it.")
-                } else {
-                    Text("You run it by typing /\(name.isEmpty ? "name" : name).")
-                }
-            }
-            Section {
-                TextField("What it does, and when Pi should use it", text: $summary, axis: .vertical)
-                    .lineLimit(2...6)
-                    .accessibilityIdentifier("skill.editor.description")
-            } header: {
-                Text("Description")
-            } footer: {
-                if trimmedSummary.count > SkillLibrary.maxDescriptionLength {
-                    Text("\(trimmedSummary.count.formatted()) of \(SkillLibrary.maxDescriptionLength.formatted()) characters").foregroundStyle(.orange)
-                } else {
-                    Text("Every conversation's prompt lists it, so Pi knows when the skill fits.")
-                }
-            }
-            Section {
-                Toggle("Pi reads it when it fits", isOn: $modelInvocable)
-                Toggle("In the / menu", isOn: $userInvocable)
-            } footer: {
-                Text(modelInvocable ? "Pi may read the skill on its own when a task matches the description." : "Only you run it, with /; the prompt doesn't list it.")
-            }
-            Section {
-                TextEditor(text: $instructions)
-                    .font(.body.monospaced())
-                    .textInputAutocapitalization(.never)
-                    .frame(minHeight: 280)
-                    .overlay(alignment: .topLeading) {
-                        if instructions.isEmpty {
-                            Text("Markdown: the steps to follow. $ARGUMENTS is replaced with what you type after /\(name.isEmpty ? "name" : name).")
-                                .font(.body.monospaced())
-                                .foregroundStyle(.tertiary)
-                                .padding(.top, 8)
-                                .padding(.leading, 5)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .accessibilityIdentifier("skill.editor.instructions")
-            } header: {
-                Text("Instructions")
-            } footer: {
-                let lines = instructions.isEmpty ? 0 : instructions.components(separatedBy: "\n").count
-                if lines > SkillLibrary.suggestedBodyLines {
-                    Text("\(lines.formatted()) lines; skills over \(SkillLibrary.suggestedBodyLines) lines are cut when read.").foregroundStyle(.orange)
-                } else if let original, !original.files.isEmpty {
-                    Text("Its other files (\(original.files.count.formatted())) are kept. Messages that already ran the skill keep what they sent.")
-                } else if original != nil {
-                    Text("Messages that already ran the skill keep what they sent.")
-                }
-            }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        load()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        saveItem.isEnabled = canSave
+        // Swiping the sheet away would lose the edits.
+        isModalInPresentation = changed
+    }
+
+    override func sections() -> [FormSection] {
+        let command = name.isEmpty ? "name" : name
+        let nameFooter: FormText = if let nameProblem {
+            IntegrationsUI.footer(nameProblem, color: .systemOrange)
+        } else if let original, name != original.name, !name.isEmpty {
+            .plain("Renames “\(original.name)”. Type /\(name) to run it.")
+        } else {
+            .plain("You run it by typing /\(command).")
         }
-        .navigationTitle(original == nil ? "New Skill" : "Edit Skill")
-        .navigationBarTitleDisplayMode(.inline)
-        .interactiveDismissDisabled(changed)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", role: .cancel) { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save", action: save)
-                    .disabled(!canSave)
-                    .accessibilityIdentifier("skill.editor.save")
-            }
+        let descriptionFooter: FormText = trimmedSummary.count > SkillLibrary.maxDescriptionLength
+            ? IntegrationsUI.footer("\(trimmedSummary.count.formatted()) of \(SkillLibrary.maxDescriptionLength.formatted()) characters", color: .systemOrange)
+            : "Every conversation's prompt lists it, so Pi knows when the skill fits."
+        let lines = instructions.isEmpty ? 0 : instructions.components(separatedBy: "\n").count
+        let instructionsFooter: FormText? = if lines > SkillLibrary.suggestedBodyLines {
+            IntegrationsUI.footer("\(lines.formatted()) lines; skills over \(SkillLibrary.suggestedBodyLines) lines are cut when read.", color: .systemOrange)
+        } else if let original, !original.files.isEmpty {
+            .plain("Its other files (\(original.files.count.formatted())) are kept. Messages that already ran the skill keep what they sent.")
+        } else if original != nil {
+            "Messages that already ran the skill keep what they sent."
+        } else {
+            nil
         }
-        .onChange(of: name) {
-            // Names are folder names and "/" commands: lowercase, hyphens for spaces.
-            let normalized = name.lowercased().replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "_", with: "-")
-            if normalized != name { name = normalized }
-        }
-        .onAppear(perform: load)
-        .alert("Can't save the skill", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK") { failure = nil }
-        } message: {
-            Text(failure ?? "")
-        }
+        return [
+            FormSection(header: "Name", footer: nameFooter, rows: [
+                IntegrationsUI.field(.textField(id: "name", placeholder: "name", text: name, autocapitalization: .none, autocorrection: false,
+                                                monospaced: true) { [weak self] in self?.name = $0 }, identifier: "skill.editor.name"),
+            ]),
+            FormSection(header: "Description", footer: descriptionFooter, rows: [
+                IntegrationsUI.field(.textView(id: "description", text: summary, placeholder: "What it does, and when Pi should use it") { [weak self] in
+                    self?.summary = $0
+                }, identifier: "skill.editor.description"),
+            ]),
+            FormSection(id: "invocation", footer: modelInvocable
+                ? "Pi may read the skill on its own when a task matches the description."
+                : "Only you run it, with /; the prompt doesn't list it.", rows: [
+                .toggle("Pi reads it when it fits", isOn: modelInvocable) { [weak self] in self?.modelInvocable = $0 },
+                .toggle("In the / menu", isOn: userInvocable) { [weak self] in self?.userInvocable = $0 },
+            ]),
+            FormSection(header: "Instructions", footer: instructionsFooter, rows: [
+                IntegrationsUI.field(.textView(id: "instructions", text: instructions,
+                                               placeholder: "Markdown: the steps to follow. $ARGUMENTS is replaced with what you type after /\(command).",
+                                               font: .monospaced(.body), minHeight: 280, autocapitalization: .none) { [weak self] in self?.instructions = $0 },
+                                     identifier: "skill.editor.instructions"),
+            ]),
+        ]
     }
 
     private func load() {
@@ -401,6 +441,7 @@ struct SkillEditorView: View {
         }
         initial = fields
         loaded = true
+        reload()
     }
 
     private func save() {
@@ -414,118 +455,67 @@ struct SkillEditorView: View {
             do {
                 let skill = try await store.saveSkill(text, replacing: original?.name)
                 saved(skill)
-                dismiss()
+                dismiss(animated: true)
             } catch {
-                failure = String(describing: error)
+                showAlert("Can't save the skill", message: String(describing: error))
             }
         }
     }
 }
 
-/// The composer's "/" menu: skills whose name starts with (or contains) what follows the slash.
-struct SkillSuggestions: View {
-    let skills: [SkillLibrary.Skill]
-    let pick: (SkillLibrary.Skill) -> Void
+// MARK: - Shared by the integrations' screens
 
-    /// The query when the draft is a "/" command being typed: "/" and name characters, nothing else yet.
-    static func query(_ draft: String) -> String? {
-        guard draft.hasPrefix("/") else { return nil }
-        let rest = draft.dropFirst()
-        guard rest.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
-        return rest.lowercased()
-    }
-
-    static func matches(_ skills: [SkillLibrary.Skill], _ query: String) -> [SkillLibrary.Skill] {
-        let starts = skills.filter { $0.name.hasPrefix(query) }
-        let contains = skills.filter { !$0.name.hasPrefix(query) && $0.name.contains(query) }
-        return Array((starts + contains).prefix(6))
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(skills.enumerated()), id: \.element.id) { index, skill in
-                if index > 0 { Divider().padding(.leading, 16) }
-                Button { pick(skill) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("/\(skill.name)").font(.body.monospaced())
-                        Text(skill.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("skill.suggestion.\(skill.name)")
+/// What Settings' MCP server, SSH host and skill screens share on top of FormKit.
+@MainActor
+enum IntegrationsUI {
+    /// A text field or editor row whose own field carries `identifier` (and `label` for VoiceOver, where the placeholder
+    /// is an example), as `.accessibilityIdentifier` on a SwiftUI `TextField` did. FormKit's rows label only the cell.
+    static func field(_ row: FormRow, label: String? = nil, identifier: String? = nil) -> FormRow {
+        let enabled = row.isEnabled
+        switch row.kind {
+        case let .textField(config):
+            return row.with {
+                $0.kind = .custom(make: { FormTextFieldView() }, update: { view in
+                    guard let view = view as? FormTextFieldView else { return }
+                    view.configure(config, enabled: enabled)
+                    if let label { view.field.accessibilityLabel = label }
+                    view.field.accessibilityIdentifier = identifier
+                })
             }
-        }
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-}
-
-/// The skill a message will run, in the composer over the text; × takes it off.
-struct SkillChip: View {
-    let name: String
-    let remove: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "book.closed.fill").font(.caption)
-            Text("/\(name)").font(.subheadline.monospaced())
-            Button("Remove skill", systemImage: "xmark.circle.fill", action: remove)
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("skill.chip.remove")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.tint.opacity(0.15), in: .capsule)
-        .foregroundStyle(.tint)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("skill.chip")
-    }
-}
-
-/// The skill a sent message ran, above its bubble; a tap shows the skill if it is still installed.
-struct SentSkillChip: View {
-    let store: ChatStore
-    let name: String
-    @State private var showing = false
-
-    private var skill: SkillLibrary.Skill? { store.skills.first { $0.name == name } }
-
-    var body: some View {
-        Button { showing = true } label: {
-            Label("/\(name)", systemImage: "book.closed.fill")
-                .font(.caption.monospaced())
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.tint.opacity(0.15), in: .capsule)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.tint)
-        .disabled(skill == nil)
-        .sheet(isPresented: $showing) {
-            if let skill {
-                NavigationStack {
-                    SkillDetailView(store: store, skill: skill)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showing = false } } }
-                }
+        case let .textView(config):
+            return row.with {
+                $0.kind = .custom(make: { FormTextView() }, update: { view in
+                    guard let view = view as? FormTextView else { return }
+                    view.configure(config, enabled: enabled)
+                    if let label { view.textView.accessibilityLabel = label }
+                    view.textView.accessibilityIdentifier = identifier
+                })
             }
+        default:
+            return row
         }
-        .accessibilityIdentifier("sent.skill")
     }
-}
 
-// MIGRATION BRIDGE: replaced by the UIKit screen.
-final class InstructionsViewController: SwiftUIScreen {
-    init(store: ChatStore, router: ChatRouter) { super.init(router: router, InstructionsView(store: store)) }
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
-}
+    /// Read-only text that can be selected and copied (`.textSelection(.enabled)`): an error, a SKILL.md.
+    static func selectable(id: String, text: String, font: UIFont, color: UIColor) -> FormRow {
+        .custom(id: id, make: { SelectableLabel() }, update: { label in
+            label.font = font
+            label.textColor = color
+            label.text = text
+        })
+    }
 
-final class SkillsViewController: SwiftUIScreen {
-    init(store: ChatStore, router: ChatRouter) { super.init(router: router, SkillsView(store: store)) }
-    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+    /// A footer in a color: an error, a warning.
+    static func footer(_ text: String, color: UIColor) -> FormText {
+        .attributed(NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .footnote), .foregroundColor: color]))
+    }
+
+    /// Asks before a destructive step (SwiftUI's `confirmationDialog`). An alert, as `ConversationDialogs` asks: iOS 26
+    /// draws an action sheet from a list row as a popover with no Cancel.
+    static func confirm(_ title: String, message: String, button: String, from controller: UIViewController, action: @escaping @MainActor () -> Void) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: button, style: .destructive) { _ in action() })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        controller.topPresented.present(alert, animated: true)
+    }
 }
