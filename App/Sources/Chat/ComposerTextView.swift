@@ -1,71 +1,124 @@
-import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The composer's text, a UITextView: SwiftUI's TextField pastes only text, so with an image on the clipboard it offers
-/// no Paste at all. Here a paste that holds images attaches them instead. Grows to `maxLines`, then scrolls.
-struct ComposerTextView: UIViewRepresentable {
-    let placeholder: String
-    @Binding var text: String
-    @Binding var focused: Bool
-    var maxLines = 6
+/// The composer's text: a UITextView, as a text field pastes only text, so with an image on the clipboard it offers no
+/// Paste at all. Here a paste that holds images attaches them instead. Grows to `maxLines`, then scrolls; a one-line
+/// placeholder while empty.
+final class ComposerTextView: UIView, UITextViewDelegate {
+    let textView = PastingTextView()
+    private let placeholderLabel = UILabel(nil, font: .preferredFont(forTextStyle: .body), color: .tertiaryLabel)
+    private var height: NSLayoutConstraint!
+    private var measuredWidth: CGFloat = 0
+    var maxLines = 6 { didSet { resize() } }
+
+    /// The text changed by typing, dictation or a paste.
+    var changed: ((String) -> Void)?
+    /// The field took or gave up the keyboard.
+    var focusChanged: ((Bool) -> Void)?
+
+    var placeholder = "" {
+        didSet {
+            placeholderLabel.text = placeholder
+            textView.accessibilityLabel = placeholder
+        }
+    }
+
+    /// Not set while an input method composes (pinyin, kana), which replacing the text would cancel, unless clearing
+    /// (Send): left in place, the composing text would be committed back into the draft.
+    var text: String {
+        get { textView.text }
+        set {
+            guard textView.text != newValue, textView.markedTextRange == nil || newValue.isEmpty else { return }
+            textView.text = newValue
+            textDidChange()
+        }
+    }
+
     /// The pasteboard's image items, on a paste that has any.
-    let pasteImages: ([NSItemProvider]) -> Void
-
-    func makeUIView(context: Context) -> PastingTextView {
-        let view = PastingTextView()
-        view.delegate = context.coordinator
-        view.font = .preferredFont(forTextStyle: .body)
-        view.adjustsFontForContentSizeCategory = true
-        view.backgroundColor = .clear
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        view.isScrollEnabled = false
-        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        view.accessibilityIdentifier = "composer"
-        return view
+    var pasteImages: (([NSItemProvider]) -> Void)? {
+        get { textView.pasteImages }
+        set { textView.pasteImages = newValue }
     }
 
-    func updateUIView(_ view: PastingTextView, context: Context) {
-        context.coordinator.parent = self
-        view.pasteImages = pasteImages
-        view.accessibilityLabel = placeholder
-        // Not while an input method composes (pinyin, kana), which replacing the text would cancel, unless clearing
-        // (Send): left in place, the composing text would be committed back into the draft.
-        if view.text != text, view.markedTextRange == nil || text.isEmpty { view.text = text }
-        view.wantsFocus = focused
+    /// Whether the field should hold the keyboard.
+    var wantsFocus: Bool {
+        get { textView.wantsFocus }
+        set { textView.wantsFocus = newValue }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: PastingTextView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width > 0, width.isFinite else { return nil }
-        let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let limit = ceil((view.font?.lineHeight ?? 22) * CGFloat(maxLines))
+    init() {
+        super.init(frame: .zero)
+        textView.delegate = self
+        textView.font = .preferredFont(forTextStyle: .body)
+        textView.adjustsFontForContentSizeCategory = true
+        textView.backgroundColor = .clear
+        textView.textContainerInset = .zero
+        textView.textContainer.lineFragmentPadding = 0
+        textView.isScrollEnabled = false
+        textView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        textView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        textView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        textView.accessibilityIdentifier = "composer"
+        addFilling(textView)
+        placeholderLabel.isAccessibilityElement = false
+        placeholderLabel.isUserInteractionEnabled = false
+        placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(placeholderLabel)
+        height = heightAnchor.constraint(equalToConstant: lineHeight)
+        height.priority = .init(999)
+        NSLayoutConstraint.activate([
+            placeholderLabel.topAnchor.constraint(equalTo: topAnchor),
+            placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            placeholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            height,
+        ])
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: ComposerTextView, _) in view.resize() }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var lineHeight: CGFloat { ceil(textView.font?.lineHeight ?? 22) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.width != measuredWidth {
+            measuredWidth = bounds.width
+            resize()
+        }
+    }
+
+    /// The text's height at this width, up to `maxLines`; past that it scrolls.
+    private func resize() {
+        guard measuredWidth > 0 else { return }
+        let fitting = ceil(textView.sizeThatFits(CGSize(width: measuredWidth, height: .greatestFiniteMagnitude)).height)
+        let limit = ceil(lineHeight * CGFloat(maxLines))
         let scrolls = fitting > limit + 1
-        if view.isScrollEnabled != scrolls {
-            view.isScrollEnabled = scrolls
-            if !scrolls { view.contentOffset = .zero }
+        if textView.isScrollEnabled != scrolls {
+            textView.isScrollEnabled = scrolls
+            if !scrolls { textView.contentOffset = .zero }
         }
-        return CGSize(width: width, height: min(fitting, limit))
+        let target = max(lineHeight, min(fitting, limit))
+        if height.constant != target { height.constant = target }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+    private func textDidChange() {
+        placeholderLabel.isHidden = !textView.text.isEmpty
+        resize()
+    }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
-        var parent: ComposerTextView
+    func textViewDidChange(_ view: UITextView) {
+        textDidChange()
+        changed?(view.text)
+    }
 
-        init(parent: ComposerTextView) { self.parent = parent }
+    func textViewDidBeginEditing(_: UITextView) {
+        if !textView.wantsFocus { textView.wantsFocus = true }
+        focusChanged?(true)
+    }
 
-        func textViewDidChange(_ view: UITextView) {
-            parent.text = view.text
-        }
-
-        func textViewDidBeginEditing(_: UITextView) {
-            if !parent.focused { parent.focused = true }
-        }
-
-        func textViewDidEndEditing(_: UITextView) {
-            if parent.focused { parent.focused = false }
-        }
+    func textViewDidEndEditing(_: UITextView) {
+        if textView.wantsFocus { textView.wantsFocus = false }
+        focusChanged?(false)
     }
 }
 
@@ -84,7 +137,7 @@ final class PastingTextView: UITextView {
 
     private func applyFocus() {
         guard window != nil else { return }
-        // Out of the SwiftUI update that set it: responder changes call back into the delegate, which writes state.
+        // Out of the update that set it: responder changes call back into the delegate, which writes state.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window != nil else { return }
             if self.wantsFocus, !self.isFirstResponder {
