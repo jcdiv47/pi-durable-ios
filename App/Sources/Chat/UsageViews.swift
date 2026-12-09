@@ -139,3 +139,9 @@ struct UsageSettingsView: View {
         .refreshable { totals = await store.spending(interval) }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class UsageSettingsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, UsageSettingsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

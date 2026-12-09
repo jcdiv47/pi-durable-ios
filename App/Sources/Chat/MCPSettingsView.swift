@@ -2,6 +2,35 @@ import AuthenticationServices
 import PiRuntime
 import SwiftUI
 
+/// Settings › MCP Servers: the user's servers and the way to add one.
+struct MCPServersSettingsView: View {
+    @Bindable var store: ChatStore
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(store.mcpServers) { server in
+                    NavigationLink {
+                        MCPServerView(store: store, server: server)
+                    } label: {
+                        MCPServerRow(server: server, status: store.mcpStatuses[server.id])
+                    }
+                }
+                NavigationLink {
+                    MCPServerView(store: store, server: nil)
+                } label: {
+                    Label("Add Server", systemImage: "plus")
+                }
+                .accessibilityIdentifier("settings.mcp.add")
+            } footer: {
+                Text("Tools from MCP servers that speak Streamable HTTP. Tokens stay in the Keychain and go only to their server's host; servers that ask you to sign in use OAuth. Pi asks before tools that change things; a server's tool approvals are on its page.")
+            }
+        }
+        .navigationTitle("MCP Servers")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 /// A server in Settings' list: name, host and state.
 struct MCPServerRow: View {
     let server: MCPServer
@@ -313,4 +342,10 @@ struct MCPServerView: View {
         }
         return false
     }
+}
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class MCPServersSettingsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, MCPServersSettingsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
 }

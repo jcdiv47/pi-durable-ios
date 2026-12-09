@@ -518,3 +518,14 @@ struct SentSkillChip: View {
         .accessibilityIdentifier("sent.skill")
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class InstructionsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, InstructionsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}
+
+final class SkillsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, SkillsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}

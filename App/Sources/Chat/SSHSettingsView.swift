@@ -596,3 +596,9 @@ struct SSHHostView: View {
         if store.sshHosts.first(where: { $0.id == id })?.hostKey == nil { await checkHostKey() }
     }
 }
+
+// MIGRATION BRIDGE: replaced by the UIKit screen.
+final class SSHHostsSettingsViewController: SwiftUIScreen {
+    init(store: ChatStore, router: ChatRouter) { super.init(router: router, SSHHostsSettingsView(store: store)) }
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+}
