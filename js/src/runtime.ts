@@ -1,7 +1,6 @@
-// The app's harness bootstrap, evaluated once per process in PiRuntime's JSContext.
-// Swift drives it through `globalThis.PiRuntime` (see Packages/PiRuntime/Sources/PiRuntime/PiHarness.swift).
-
-import "./host/polyfills.ts";
+// The app's harness bootstrap, evaluated once per process. Its hosts load it through an entry that first installs
+// `globalThis.__native`: `runtime-jsc.ts` in the iOS app's JSContext (Swift drives it through `globalThis.PiRuntime`,
+// see Packages/PiRuntime/Sources/PiRuntime/PiHarness.swift), and `runtime-nsh.ts` in the NSH app (mobile/).
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
@@ -28,7 +27,7 @@ import { waitWhileOffline } from "./app/network.ts";
 import { answerText, ScheduleTools, scheduleToolInfo } from "./app/schedule.ts";
 import { SkillHost, type SkillInfo } from "./app/skills.ts";
 import { type SshHostConfig, sshSettings, SshTools, sshToolInfo, sshTrusted } from "./app/ssh.ts";
-import { SurfaceTools, surfaceToolInfo } from "./app/surfaces.ts";
+import { CardSurfaceTools, cardSurfaceToolInfo, SurfaceTools, surfaceToolInfo } from "./app/surfaces.ts";
 import { fetchTrusted, type SearchProviderId, WebTools, webSettings, webToolInfo } from "./app/web.ts";
 import { createKillTestFaux, KillTestTools } from "./killtest.ts";
 import { fetchStats } from "./host/fetch.ts";
@@ -68,6 +67,11 @@ export interface OpenOptions {
 	readonly modelCatalogs?: string;
 	/** Milliseconds the kill test's tools take. */
 	readonly toolMs?: number;
+	/**
+	 * Tool families the host can run; each defaults to on. The NSH app has no Apple frameworks, and its QuickJS no
+	 * WebAssembly for Code Mode's sandbox.
+	 */
+	readonly tools?: { readonly apple?: boolean; readonly codeMode?: boolean; readonly surfaces?: boolean | "cards" };
 }
 
 let harness: Harness | undefined;
@@ -87,6 +91,9 @@ const mcp = new McpHost(undefined, (statuses) => emit({ type: "mcp", statuses })
 approvals.dynamicDefaults = () => mcp.defaultPolicies();
 const skills = new SkillHost();
 let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+let toolFamilies: { apple: boolean; codeMode: boolean; surfaces: boolean | "cards" } = { apple: true, codeMode: true, surfaces: true };
+/** The surface tools this host gets: widgets and cards (iOS), or cards only. */
+const surfaceTools = () => (toolFamilies.surfaces === "cards" ? CardSurfaceTools : SurfaceTools);
 
 /**
  * With `onWake` the Harness arms no timer for sleeps; the host does. While the process lives, a JS timer resumes
@@ -113,11 +120,16 @@ async function open(options: OpenOptions): Promise<{ openMs: number; rootId: num
 	const models = setup.models;
 	models.setProvider(createKillTestFaux().provider);
 
+	toolFamilies = {
+		apple: options.tools?.apple ?? true,
+		codeMode: options.tools?.codeMode ?? true,
+		surfaces: options.tools?.surfaces ?? true,
+	};
 	const registry = createRegistry();
 	registry.install(KillTestTools(options.toolMs ?? 6000));
 	const approvalGate = approvals.extension();
-	registry.install(AppleTools);
-	registry.install(SurfaceTools);
+	if (toolFamilies.apple) registry.install(AppleTools);
+	if (toolFamilies.surfaces) registry.install(surfaceTools());
 	registry.install(WebTools);
 	sshSettings.hosts = [...(options.sshHosts ?? [])];
 	registry.install(SshTools);
@@ -131,7 +143,7 @@ async function open(options: OpenOptions): Promise<{ openMs: number; rootId: num
 	skills.setSkills([...(options.skills ?? [])]);
 	const scheduleTools = ScheduleTools((taskId) => requireOpen().harness.abortTask(taskId as never, context));
 	registry.install(scheduleTools);
-	registry.install(CodeModeTools);
+	if (toolFamilies.codeMode) registry.install(CodeModeTools);
 	registry.install(approvalGate);
 
 	const storage = await SqliteStorage.open(openIOSSqliteDatabase(options.dbPath), { prefix: "pi_" });
@@ -157,7 +169,19 @@ async function open(options: OpenOptions): Promise<{ openMs: number; rootId: num
 	root = await harness.root(context, {
 		agent: { model: { provider: options.provider, modelId: options.modelId }, extensions: [KillTestTools(0)] },
 	});
-	chat = new Chat(harness, approvals, [AppleTools, SurfaceTools, WebTools, SshTools, mcp.extension, scheduleTools, InstructionsExtension, skills.extension, CodeModeTools, approvalGate], emit, (model, level) =>
+	const extensions = [
+		...(toolFamilies.apple ? [AppleTools] : []),
+		...(toolFamilies.surfaces ? [surfaceTools()] : []),
+		WebTools,
+		SshTools,
+		mcp.extension,
+		scheduleTools,
+		InstructionsExtension,
+		skills.extension,
+		...(toolFamilies.codeMode ? [CodeModeTools] : []),
+		approvalGate,
+	];
+	chat = new Chat(harness, approvals, extensions, emit, (model, level) =>
 		setup.clampThinking(model, level),
 	);
 	await chat.upgrade();
@@ -416,7 +440,15 @@ const app = {
 	answerApproval: async (id: number, decision: Decision) => requireChat().answerApproval(id, decision),
 	setPolicies: async (policies: Record<string, ToolPolicy>) => requireChat().setPolicies(policies),
 	tools: async () =>
-		[...appleToolInfo, ...webToolInfo, ...sshToolInfo, ...surfaceToolInfo, ...scheduleToolInfo, ...codeModeToolInfo, ...mcp.toolInfo()].map((tool) => ({
+		[
+			...(toolFamilies.apple ? appleToolInfo : []),
+			...webToolInfo,
+			...sshToolInfo,
+			...(toolFamilies.surfaces === "cards" ? cardSurfaceToolInfo : toolFamilies.surfaces ? surfaceToolInfo : []),
+			...scheduleToolInfo,
+			...(toolFamilies.codeMode ? codeModeToolInfo : []),
+			...mcp.toolInfo(),
+		].map((tool) => ({
 			...tool,
 			policy: approvals.policy(tool.name),
 		})),
@@ -473,4 +505,6 @@ const app = {
 	wake: async () => requireOpen().harness.wake(),
 };
 
-(globalThis as Record<string, unknown>).PiRuntime = { open, ask, submit, settle, entries, close, ...app };
+export const PiRuntime = { open, ask, submit, settle, entries, close, ...app };
+export type PiRuntimeApi = typeof PiRuntime;
+(globalThis as Record<string, unknown>).PiRuntime = PiRuntime;

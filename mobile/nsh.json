@@ -1,0 +1,49 @@
+{
+  "name": "Pi nsh",
+  "id": "dev.jcdiv47.pi",
+  "version": "0.3.0",
+  "build": 1,
+  "appearance": "system",
+  "theme": "theme.json",
+  "schemes": [
+    "dev.jcdiv47.pidurable"
+  ],
+  "icon": {
+    "ios": "assets/icon.png",
+    "android": "assets/icon.png",
+    "macos": "assets/icon.png"
+  },
+  "dependencies": {
+    "pi-native": {
+      "path": "ext/pi-native"
+    },
+    "pi-ssh": {
+      "path": "ext/pi-ssh"
+    }
+  },
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${dataDir}"
+      ]
+    },
+    "clipboard": true,
+    "picker": true,
+    "notifications": true,
+    "statusBar": true,
+    "openUrl": {
+      "schemes": [
+        "https",
+        "http"
+      ]
+    }
+  }
+}

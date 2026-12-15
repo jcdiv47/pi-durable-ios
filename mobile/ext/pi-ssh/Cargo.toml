@@ -1,0 +1,20 @@
+[package]
+name = "pi-ssh"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Builds alone, as an nshm of the app's own (`nsh.json` "dependencies").
+[workspace]
+
+[dependencies]
+nsh-core = "0.9.0"
+# Pure-Rust SSH. `ring` is the crypto backend (no aws-lc, no OpenSSL). No `rsa`:
+# NSH 0.9's QuickJS stdlib needs rsa 0.10.0-rc.19+ with `sha2`, which no russh accepts.
+russh = { version = "0.65.4", default-features = false, features = ["ring"] }
+ring = "0.17"
+base64 = "0.22"
+tokio = { version = "1", default-features = false, features = ["net", "time", "sync", "rt"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "io-util"] }

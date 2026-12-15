@@ -3,7 +3,8 @@
 //   src/conformance.ts  → App/Resources/pi-conformance.js  (conformance suites, run by `-PiMode conformance`)
 //   both                → Packages/PiRuntime/Tests/PiRuntimeTests/JS/ (for `swift test`)
 //   quickjs.wasm        → next to each bundle: Code Mode's sandbox, read on its first script (src/app/codemode.ts)
-// Usage: bun build.ts [--minify=false] [--sourcemap]
+//   src/runtime-nsh.ts  → mobile/engine/pi-engine.js         (an ES module the NSH app imports; with --nsh)
+// Usage: bun build.ts [--minify=false] [--sourcemap] [--nsh]
 
 import { copyFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -12,12 +13,13 @@ import * as esbuild from "esbuild";
 const root = join(import.meta.dir, "..");
 const minify = !process.argv.includes("--minify=false");
 const sourcemap = process.argv.includes("--sourcemap");
+const nshOnly = process.argv.includes("--nsh");
 
 const targets = [
-	{ entry: "src/runtime.ts", out: join(root, "App/Resources/pi-runtime.js") },
+	{ entry: "src/runtime-jsc.ts", out: join(root, "App/Resources/pi-runtime.js") },
 	{ entry: "src/conformance.ts", out: join(root, "App/Resources/pi-conformance.js") },
 	{ entry: "src/conformance.ts", out: join(root, "Packages/PiRuntime/Tests/PiRuntimeTests/JS/pi-conformance.js") },
-	{ entry: "src/runtime.ts", out: join(root, "Packages/PiRuntime/Tests/PiRuntimeTests/JS/pi-runtime.js") },
+	{ entry: "src/runtime-jsc.ts", out: join(root, "Packages/PiRuntime/Tests/PiRuntimeTests/JS/pi-runtime.js") },
 ];
 
 // pi-mcp in JSC. Its index exports the stdio transport, which needs Node's child_process; the app can't start processes,
@@ -65,17 +67,21 @@ const piMcp: esbuild.Plugin = {
 	},
 };
 
-for (const target of targets) {
+// The NSH app (mobile/) imports the harness as one ES module: its bundler has no plugins, and pi-mcp needs the ones above.
+const nshTarget = { entry: "src/runtime-nsh.ts", out: join(root, "mobile/engine/pi-engine.js"), nsh: true };
+
+for (const target of nshOnly ? [nshTarget] : targets) {
 	mkdirSync(dirname(target.out), { recursive: true });
+	const nsh = "nsh" in target;
 	const result = await esbuild.build({
 		entryPoints: [join(import.meta.dir, target.entry)],
 		outfile: target.out,
 		bundle: true,
-		format: "iife",
+		format: nsh ? "esm" : "iife",
 		// The `browser` condition and field swap the Anthropic SDK's Node internals for its fetch-only ones.
 		platform: "browser",
-		// JavaScriptCore on iOS 26 supports ES2024 natively; esbuild lowers anything newer.
-		target: "safari26",
+		// JavaScriptCore on iOS 26 supports ES2024 natively; esbuild lowers anything newer. NSH runs QuickJS.
+		target: nsh ? "es2023" : "safari26",
 		minify,
 		keepNames: true,
 		sourcemap: sourcemap ? "inline" : false,
@@ -90,6 +96,8 @@ for (const target of targets) {
 	const kb = (statSync(target.out).size / 1024).toFixed(0);
 	console.log(`${relative(root, target.out)}  ${kb} KB`);
 }
+
+if (nshOnly) process.exit(0);
 
 // Code Mode's QuickJS: a resource, not part of the bundle, so a launch that runs no script never parses it.
 const wasm = join(import.meta.dir, "node_modules/quickjs-wasi/quickjs.wasm");
