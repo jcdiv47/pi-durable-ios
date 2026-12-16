@@ -298,9 +298,11 @@ const previewSurface = defineTool({
 		const notes = {
 			id: surface.id,
 			version: surface.version,
-			images: vision
+			images: vision && preview.images.length > 0
 				? preview.images.map((image) => `${image.family} ${image.appearance} (${image.width}×${image.height} px at 2×)`)
-				: "not rendered: this model does not take images; rely on errors and warnings",
+				: vision
+					? "not rendered on this device; rely on errors and warnings"
+					: "not rendered: this model does not take images; rely on errors and warnings",
 			warnings: preview.warnings,
 			errors: preview.errors,
 			noDataYet: preview.missing.map((source) => `$${source} has no value here (no permission or no data), so it shows a placeholder`),
@@ -405,5 +407,21 @@ export const SurfaceTools = defineExtension({
 	tools: [listComponents, createSurface, patchSurface, bindData, validateSurface, previewSurface, publishSurface, setValue],
 });
 
+const cardsSection = section("surfaces", () =>
+	[
+		"You can design native UI cards shown in this chat: JSON specs drawn by the app, not code.",
+		"Call list_components first. Create with create_surface and fix errors with patch_surface.",
+		"Use a card to show structured answers (a plan, a checklist, stats) right in the chat; put text or numbers you compute in $doc values with set_value.",
+	].join("\n"),
+);
+
+/** Cards in the chat only, for a host with no widgets (the NSH app): no publish_surface, no widget advice. */
+export const CardSurfaceTools = defineExtension({
+	name: "ui.surfaces",
+	sections: [cardsSection],
+	tools: [listComponents, createSurface, patchSurface, bindData, validateSurface, previewSurface, setValue],
+});
+
 /** Tool names with what they do, for the approval settings screen. */
 export const surfaceToolInfo = SurfaceTools.tools!.map((tool) => ({ name: tool.name, description: tool.description }));
+export const cardSurfaceToolInfo = CardSurfaceTools.tools!.map((tool) => ({ name: tool.name, description: tool.description }));
