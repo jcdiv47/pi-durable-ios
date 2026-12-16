@@ -136,13 +136,36 @@ pub fn type_name(line: &str) -> String {
 mod tests {
     use super::*;
 
-    // Throwaway keys made with `ssh-keygen` for these tests only.
-    const ENCRYPTED_ED25519: &str = include_str!("../testdata/enc"); // passphrase `pass phrase`
-    const ENCRYPTED_ED25519_PUB: &str = include_str!("../testdata/enc.pub");
-    const ECDSA: &str = include_str!("../testdata/ecdsa");
-    const ECDSA_PUB: &str = include_str!("../testdata/ecdsa.pub");
-    const RSA: &str = include_str!("../testdata/rsa");
-    const RSA_PUB: &str = include_str!("../testdata/rsa.pub");
+    /// Generates a throwaway OpenSSH key pair with `ssh-keygen` in a temp dir
+    /// so no private keys are checked into the repository.
+    fn keygen(kind: &str, passphrase: &str) -> (String, String) {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "pi-ssh-keygen-keys-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("key");
+        let mut cmd = std::process::Command::new("ssh-keygen");
+        cmd.args(["-q", "-t", kind, "-N", passphrase, "-C", "test@pi-ssh", "-f"]).arg(&path);
+        match kind {
+            "rsa" => {
+                cmd.args(["-b", "2048"]);
+            }
+            "ecdsa" => {
+                cmd.args(["-b", "256"]);
+            }
+            _ => {}
+        }
+        let status = cmd.status().expect("ssh-keygen must be installed to run key tests");
+        assert!(status.success(), "ssh-keygen -t {kind} failed: {status}");
+        let private = std::fs::read_to_string(&path).unwrap();
+        let public = std::fs::read_to_string(dir.join("key.pub")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (private, public)
+    }
 
     #[test]
     fn a_generated_key_reads_back() {
@@ -181,22 +204,25 @@ mod tests {
 
     #[test]
     fn encrypted_keys_need_their_passphrase() {
-        let info = info(ENCRYPTED_ED25519).unwrap();
+        let (encrypted, encrypted_pub) = keygen("ed25519", "pass phrase");
+        let info = info(&encrypted).unwrap();
         assert!(info.encrypted && info.kind == "ssh-ed25519");
-        assert!(decode(ENCRYPTED_ED25519, None).unwrap_err().contains("Enter its passphrase"));
-        assert!(decode(ENCRYPTED_ED25519, Some("wrong")).unwrap_err().contains("passphrase is wrong"));
-        let public = check(ENCRYPTED_ED25519, Some("pass phrase")).unwrap();
-        assert!(same_key(&public, &info.public_key) && same_key(&public, ENCRYPTED_ED25519_PUB));
+        assert!(decode(&encrypted, None).unwrap_err().contains("Enter its passphrase"));
+        assert!(decode(&encrypted, Some("wrong")).unwrap_err().contains("passphrase is wrong"));
+        let public = check(&encrypted, Some("pass phrase")).unwrap();
+        assert!(same_key(&public, &info.public_key) && same_key(&public, &encrypted_pub));
     }
 
     #[test]
     fn ecdsa_keys_read_and_rsa_keys_are_named() {
-        let info = info(ECDSA).unwrap();
+        let (ecdsa, ecdsa_pub) = keygen("ecdsa", "");
+        let info = info(&ecdsa).unwrap();
         assert_eq!(info.kind, "ecdsa-sha2-nistp256");
-        assert!(same_key(&check(ECDSA, None).unwrap(), ECDSA_PUB));
-        let rsa = super::info(RSA).unwrap();
-        assert!(rsa.kind == "ssh-rsa" && same_key(&rsa.public_key, RSA_PUB));
-        assert!(check(RSA, None).unwrap_err().contains("this is an RSA key"));
+        assert!(same_key(&check(&ecdsa, None).unwrap(), &ecdsa_pub));
+        let (rsa, rsa_pub) = keygen("rsa", "");
+        let rsa_info = super::info(&rsa).unwrap();
+        assert!(rsa_info.kind == "ssh-rsa" && same_key(&rsa_info.public_key, &rsa_pub));
+        assert!(check(&rsa, None).unwrap_err().contains("this is an RSA key"));
     }
 
     #[test]

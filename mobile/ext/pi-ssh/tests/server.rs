@@ -29,6 +29,10 @@ struct TestServer {
 
 impl TestServer {
     async fn start() -> TestServer {
+        Self::start_with_keys(&[]).await
+    }
+
+    async fn start_with_keys(extra_user_keys: &[&str]) -> TestServer {
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
         let home = std::env::temp_dir().join(format!("pi-ssh-server-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
@@ -47,15 +51,10 @@ impl TestServer {
         let logins = Arc::new(AtomicUsize::new(0));
         let factory: &'static mut Factory = Box::leak(Box::new(Factory {
             home: home.clone(),
-            user_keys: [
-                user_key.1.as_str(),
-                include_str!("../testdata/rsa.pub"),
-                include_str!("../testdata/ecdsa.pub"),
-                include_str!("../testdata/enc.pub"),
-            ]
-            .iter()
-            .map(|line| PublicKey::from_openssh(line.trim()).unwrap())
-            .collect(),
+            user_keys: std::iter::once(user_key.1.as_str())
+                .chain(extra_user_keys.iter().copied())
+                .map(|line| PublicKey::from_openssh(line.trim()).unwrap())
+                .collect(),
             logins: logins.clone(),
         }));
         let running = factory.run_on_socket(config, listener);
@@ -310,21 +309,49 @@ async fn a_key_the_server_doesnt_know_is_refused() {
     assert!(error.contains("refused the key"), "{error}");
 }
 
+fn keygen(kind: &str, passphrase: &str) -> (String, String) {
+    let n = NEXT.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("pi-ssh-keygen-server-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("key");
+    let mut cmd = std::process::Command::new("ssh-keygen");
+    cmd.args(["-q", "-t", kind, "-N", passphrase, "-C", "test@pi-ssh", "-f"]).arg(&path);
+    match kind {
+        "rsa" => {
+            cmd.args(["-b", "2048"]);
+        }
+        "ecdsa" => {
+            cmd.args(["-b", "256"]);
+        }
+        _ => {}
+    }
+    let status = cmd.status().expect("ssh-keygen must be installed to run server key tests");
+    assert!(status.success(), "ssh-keygen -t {kind} failed: {status}");
+    let private = std::fs::read_to_string(&path).unwrap();
+    let public = std::fs::read_to_string(dir.join("key.pub")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (private, public)
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ecdsa_and_encrypted_keys_log_in_and_rsa_keys_say_why_not() {
-    let server = TestServer::start().await;
-    let login = Login::Key { private_key: include_str!("../testdata/rsa").into(), passphrase: None };
+    let (rsa, rsa_pub) = keygen("rsa", "");
+    let (ecdsa, ecdsa_pub) = keygen("ecdsa", "");
+    let (enc, enc_pub) = keygen("ed25519", "pass phrase");
+    let server = TestServer::start_with_keys(&[&rsa_pub, &ecdsa_pub, &enc_pub]).await;
+    let login = Login::Key { private_key: rsa, passphrase: None };
     let error = conn::test(&server.host("rsa", login, None, Shell::Sh)).await.unwrap_err();
     assert!(error.contains("this is an RSA key"), "{error}");
     for (id, private_key, passphrase) in [
-        ("ecdsa", include_str!("../testdata/ecdsa"), None),
-        ("enc", include_str!("../testdata/enc"), Some("pass phrase")),
+        ("ecdsa", ecdsa.as_str(), None),
+        ("enc", enc.as_str(), Some("pass phrase")),
     ] {
         let login = Login::Key { private_key: private_key.into(), passphrase: passphrase.map(Into::into) };
         let about = conn::test(&server.host(id, login, None, Shell::Sh)).await;
         assert!(about.is_ok(), "{id}: {about:?}");
     }
-    let login = Login::Key { private_key: include_str!("../testdata/enc").into(), passphrase: None };
+    let login = Login::Key { private_key: enc, passphrase: None };
     let error = conn::test(&server.host("enc-nopass", login, None, Shell::Sh)).await.unwrap_err();
     assert!(error.contains("Enter its passphrase"), "{error}");
 }
